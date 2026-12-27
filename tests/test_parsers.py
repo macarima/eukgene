@@ -285,35 +285,89 @@ def _compleasm():
     return _load_script("run_compleasm.py")
 
 
-def test_compleasm_scores_the_assembly_not_our_prediction():
-    """The fact an earlier comment had backwards.
+def test_compleasm_has_both_modes_and_they_read_different_inputs():
+    """The fact an earlier version of this file got backwards.
 
-    compleasm's only sequence input is the genome. If someone later adds the
-    prediction to its command line believing it scores our annotation, the
-    numbers become a genome property presented as an annotation result.
+    v0.2.10 has a `protein` subcommand; `master` does not. Reading master, I
+    recorded that compleasm can only score the assembly and built the rule that
+    way. Both modes exist and they answer different questions, so each must
+    take its own input and neither may silently stand in for the other.
     """
     mod = _compleasm()
-    cmd = mod.build_command("genome.fa", "out", "fungi_odb10", "lib", 4)
-    assert "-a" in cmd
-    assert cmd[cmd.index("-a") + 1] == "genome.fa"
-    joined = " ".join(cmd)
-    assert ".gff3" not in joined and "protein" not in joined
 
-    doc = mod.__doc__.lower()
-    assert "assembly" in doc
-    # it must say plainly that the prediction is not read
-    assert "never reads our prediction" in doc or "does not read" in doc
+    prot = mod.build_command("proteins.fa", "out", "fungi_odb12", "lib", 4, "odb12", "protein")
+    assert prot[1] == "protein"
+    assert prot[prot.index("-p") + 1] == "proteins.fa"
+    assert "-a" not in prot, "protein mode takes no assembly"
+
+    gen = mod.build_command("genome.fa", "out", "fungi_odb12", "lib", 4, "odb12", "genome")
+    assert gen[1] == "run"
+    assert gen[gen.index("-a") + 1] == "genome.fa"
+    assert "-p" not in gen, "run mode cannot read a proteome"
+
+    with pytest.raises(SystemExit):
+        mod.build_command("x", "out", "fungi_odb12", "lib", 4, "odb12", "whatever")
 
 
-def test_compleasm_refuses_an_odb12_lineage_by_name():
-    """compleasm appends _odb10 to anything, so odb12 silently becomes junk."""
+def test_compleasm_modes_use_their_own_output_flag():
+    """`run` takes --output_dir and `protein` takes --outdir. Not interchangeable."""
     mod = _compleasm()
-    assert mod.normalise_lineage("fungi") == "fungi_odb10"
-    assert mod.normalise_lineage("fungi_odb10") == "fungi_odb10"
-    for bad in ("fungi_odb12", "fungi_odb12.2", "eukaryota_odb12.2"):
-        with pytest.raises(SystemExit) as exc:
-            mod.normalise_lineage(bad)
-        assert "odb10" in str(exc.value)
+    prot = mod.build_protein_command("p.fa", "out", "fungi_odb12", "lib", 1, "odb12")
+    gen = mod.build_genome_command("g.fa", "out", "fungi_odb12", "lib", 1, "odb12")
+    assert prot[prot.index("-o") + 1] == "out"
+    assert gen[gen.index("-o") + 1] == "out"
+
+
+def test_compleasm_both_modes_must_use_one_lineage_and_odb():
+    """Scoring the proteome against one dataset and the genome against another
+    would make the pair uncomparable, which is the whole point of running both.
+    The rules therefore read a single config pair; assert neither carries its own.
+    """
+    from pathlib import Path as P
+    smk = (P(__file__).resolve().parents[1] / "workflow" / "rules" / "evaluate.smk").read_text()
+    protein_rule = smk[smk.index("rule compleasm_protein:"):smk.index("rule compleasm_genome:")]
+    genome_rule = smk[smk.index("rule compleasm_genome:"):smk.index("rule omark:")]
+    for rule in (protein_rule, genome_rule):
+        assert 'config["evaluate"]["compleasm_lineage"]' in rule
+        assert "compleasm_odb" not in rule, "the odb version comes from config, once"
+    assert '"protein"' in protein_rule and '"genome"' in genome_rule
+
+
+def test_compleasm_refuses_a_lineage_name_that_contradicts_the_odb_version():
+    """v0.2.10 keeps only the text before the first underscore and appends --odb.
+
+    So `-l fungi_odb10 --odb odb12` scores against fungi_odb12 while the config
+    says odb10. That is a wrong answer with a confident label, which is worse
+    than an error, so it must not be reachable.
+    """
+    mod = _compleasm()
+    assert mod.resolve_lineage("fungi", "odb12") == "fungi_odb12"
+    assert mod.resolve_lineage("fungi", "odb10") == "fungi_odb10"
+    assert mod.resolve_lineage("fungi_odb10", "odb10") == "fungi_odb10"
+
+    with pytest.raises(SystemExit) as exc:
+        mod.resolve_lineage("fungi_odb10", "odb12")
+    assert "fungi_odb12" in str(exc.value)
+
+    with pytest.raises(SystemExit):
+        mod.resolve_lineage("fungi", "odb11")
+
+
+def test_compleasm_always_passes_odb_explicitly():
+    """Omitting --odb takes the tool's default rather than our configured one."""
+    mod = _compleasm()
+    cmd = mod.build_command("g.fa", "out", "fungi_odb10", "lib", 4, "odb10", "genome")
+    assert "--odb" in cmd
+    assert cmd[cmd.index("--odb") + 1] == "odb10"
+    # the clade must go in bare; compleasm rebuilds the suffix from --odb
+    assert cmd[cmd.index("-l") + 1] == "fungi"
+
+
+def test_compleasm_env_pins_the_version_the_wrapper_was_written_against():
+    """master and v0.2.10 behave differently enough that an unpinned env is a bug."""
+    from pathlib import Path as P
+    env = (P(__file__).resolve().parents[1] / "workflow" / "envs" / "compleasm.yaml").read_text()
+    assert "compleasm=0.2.10" in env, "compleasm must be pinned, see run_compleasm.py"
 
 
 def test_compleasm_detects_a_library_that_would_hit_the_dead_host(tmp_path):
@@ -329,15 +383,15 @@ def test_compleasm_detects_a_library_that_would_hit_the_dead_host(tmp_path):
     (lib / "file_versions.tsv").write_text("fungi_odb10\t2024-01-08\tabc\tEukaryota\tlineages\n")
     (lib / "file_versions.tsv.done").touch()
 
-    problems = mod.staged_lineage_problems(lib, lineage)
+    problems = mod.staged_lineage_problems(lib, lineage, "odb10")
     assert any(".done" in p for p in problems), problems
     assert any("busco-data.ezlab.org" in p for p in problems)
 
     (lib / f"{lineage}.done").touch()
-    assert mod.staged_lineage_problems(lib, lineage) == []
+    assert mod.staged_lineage_problems(lib, lineage, "odb10") == []
 
     (d / "refseq_db.faa.gz").unlink()
-    assert any("refseq_db.faa.gz" in p for p in mod.staged_lineage_problems(lib, lineage))
+    assert any("refseq_db" in p for p in mod.staged_lineage_problems(lib, lineage, "odb10"))
 
 
 def test_compleasm_summary_parser_keeps_every_category():

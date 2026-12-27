@@ -169,6 +169,14 @@ evaluate:
   # the network. The same files are on the official mirror at
   # https://busco-data.s3.amazonaws.com/lineages/ .
   compleasm_library: null
+  # Which OrthoDB release the staged dataset is. compleasm v0.2.10 defaults to
+  # odb12 and keeps only the text before the first underscore in the lineage
+  # name, appending this value -- so 'fungi_odb10' with odb12 silently scores
+  # against fungi_odb12. Set the clade bare above and the version here.
+  compleasm_odb: odb12
+  # Also score the assembly itself, to tell "our prediction missed this gene"
+  # apart from "this gene is not in the assembly". Costs a miniprot pass.
+  compleasm_genome_baseline: true
   # Stage 1 gate: reproduced Tiberius F1 must land within this many points of
   # the published per-species numbers in benchmarks/.
   baseline_tolerance_f1: 2.0

@@ -47,23 +47,46 @@ rule gffcompare:
         "gffcompare -r {input.ref} -o {params.prefix} {input.pred} &> {log}"
 
 
-rule compleasm:
-    # No `pred` input on purpose. compleasm scores the assembly: its only
-    # sequence argument is -a/--assembly_path and it has no flag that takes a
-    # GFF3 or a predicted proteome. Declaring final.gff3 here made the DAG wait
-    # on a prediction the tool never reads, and implied the score said something
-    # about our annotation. It does not.
+# compleasm twice, over the same lineage and --odb. The two answer different
+# questions: `protein` scores the proteome we predicted (did we miss genes),
+# `run` scores the assembly (was the gene there to find). Comparing them is
+# only meaningful when both used the same dataset, which is why neither rule
+# takes its own lineage -- both read the one config pair.
+rule compleasm_protein:
     input:
-        fasta = WORK / "{sample}" / "genome.fa",
+        proteins = WORK / "{sample}" / "eval" / "proteins.fa",
     output:
         summary = WORK / "{sample}" / "eval" / "compleasm" / "summary.txt",
     params:
         lineage = lambda w: config["evaluate"]["compleasm_lineage"],
+        mode = "protein",
     threads: 8
     benchmark:
-        WORK / "{sample}" / "benchmark" / "compleasm.tsv",
+        WORK / "{sample}" / "benchmark" / "compleasm_protein.tsv",
     log:
-        WORK / "{sample}" / "logs" / "compleasm.log",
+        WORK / "{sample}" / "logs" / "compleasm_protein.log",
+    conda:
+        "../envs/compleasm.yaml"
+    script:
+        "../scripts/run_compleasm.py"
+
+
+# The denominator. No `proteins` input on purpose: `compleasm run` takes only
+# -a/--assembly_path and never reads a prediction, so its score is a property
+# of the genome alone.
+rule compleasm_genome:
+    input:
+        fasta = WORK / "{sample}" / "genome.fa",
+    output:
+        summary = WORK / "{sample}" / "eval" / "compleasm_genome" / "summary.txt",
+    params:
+        lineage = lambda w: config["evaluate"]["compleasm_lineage"],
+        mode = "genome",
+    threads: 8
+    benchmark:
+        WORK / "{sample}" / "benchmark" / "compleasm_genome.tsv",
+    log:
+        WORK / "{sample}" / "logs" / "compleasm_genome.log",
     conda:
         "../envs/compleasm.yaml"
     script:
@@ -109,6 +132,8 @@ def _metric_inputs(wildcards):
             out.append(WORK / s / "eval" / "gffcompare.stats")
         if config["evaluate"]["compleasm"]:
             out.append(WORK / s / "eval" / "compleasm" / "summary.txt")
+            if config["evaluate"].get("compleasm_genome_baseline", True):
+                out.append(WORK / s / "eval" / "compleasm_genome" / "summary.txt")
         if config["evaluate"]["omark"]:
             out.append(WORK / s / "eval" / "omark" / "summary.txt")
     return out

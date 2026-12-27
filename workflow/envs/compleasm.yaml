@@ -1,4 +1,12 @@
 # WARNING: linux-64 only as of 2026-12. No osx-arm64 build exists.
 # Fallback options recorded in docs/platform_gaps.md.
+#
+# PINNED, and the pin is load-bearing. compleasm's `master` and its v0.2.10
+# release are materially different programs: master supports odb10 only and
+# appends "_odb10" to every lineage name, while 0.2.10 takes an --odb flag
+# (default odb12) and supports odb10/odb12/odb12.2. run_compleasm.py is
+# written against 0.2.10. Unpinned, conda resolves to whatever bioconda
+# currently serves and the wrapper's assumptions silently stop holding.
 channels: [conda-forge, bioconda]
-dependencies: [compleasm]
+dependencies:
+  - compleasm=0.2.10

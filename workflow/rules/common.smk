@@ -375,7 +375,8 @@ MEM_MODEL = {
     "predict_chunk":  {"base_mb": 22000, "per_gb_mb": 0},
     "predict_gather": {"base_mb": 1000, "per_gb_mb": 500},
     "combine":        {"base_mb": 1000, "per_gb_mb": 500},
-    "compleasm":      {"base_mb": 4000, "per_gb_mb": 0},
+    "compleasm_protein": {"base_mb": 4000, "per_gb_mb": 0},
+    "compleasm_genome":  {"base_mb": 4000, "per_gb_mb": 0},
     "omark":          {"base_mb": 4000, "per_gb_mb": 0},
     "gffcompare":     {"base_mb": 1000, "per_gb_mb": 200},
 }
