@@ -84,7 +84,7 @@ def write_gtf(transcripts, cds, out_path):
             records.append((seqid, start, end, strand, gene, tid))
 
     records.sort(key=lambda r: (r[0], r[1], r[2]))
-    with open(out_path, "w") as out:
+    with open(out_path, "w", encoding="utf-8", newline="\n") as out:
         for seqid, start, end, strand, gene, tid in records:
             out.write(
                 f'{seqid}\treference\texon\t{start}\t{end}\t.\t{strand}\t.\t'

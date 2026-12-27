@@ -515,9 +515,8 @@ def test_minimap2_preset_and_stringtie_flag_agree_on_read_type():
     common = (root / "workflow" / "rules" / "common.smk").read_text()
     assert '"long": "splice"' in common and '"short": "splice:sr"' in common
 
-    align = (root / "workflow" / "rules" / "rna_align.smk").read_text()
-    assert "-ax {params.preset}" in align, "the preset must not be hardcoded"
-    assert "-ax splice -I" not in align
+    align = (root / "workflow" / "scripts" / "rna_align.py").read_text(encoding="utf-8")
+    assert '"-ax", snakemake.params.preset' in align, "the preset must not be hardcoded"
 
     # and the env must pin minimap2, since splice:sr is not in older builds
     env = (root / "workflow" / "envs" / "minimap2.yaml").read_text()

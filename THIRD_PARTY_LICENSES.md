@@ -16,6 +16,8 @@ Keep the two in step: a tool added to an env file belongs here and there.
 | Snakemake | MIT | workflow engine | yes |
 | minimap2 | MIT | RNA-seq and IsoSeq alignment | yes |
 | miniprot | MIT | protein splice hints | yes |
+| fastp | MIT | adapter trimming of short RNA-seq reads | yes |
+| ISA-L, libdeflate, Highway | BSD-3-Clause, MIT, Apache-2.0 | linked into the Windows build of fastp | yes, Windows only |
 | StringTie2 | MIT (Expat) | transcript assembly | yes |
 | samtools | MIT/Expat | BAM sorting and indexing | yes |
 | gffcompare | Artistic-2.0 | accuracy evaluation | yes |

@@ -45,17 +45,32 @@ See `docs/masking.md` for the coupling with model choice.
 
 ## Windows
 
-WSL2, per the design doc. Two real blockers for native Windows, and one that
-turned out not to be:
+**Native first** (user decision, 2026-12-28); WSL2 only for what cannot run
+natively. An earlier version of this file called two things blockers. Both were
+wrong:
 
-* **bioconda is Linux and macOS only**, so minimap2, miniprot, StringTie2,
-  gffcompare and Red would all have to be built and maintained by us.
-* **HMMER depends on POSIX** (pthreads and more) under compleasm. PyHMMER
-  patches HMMER/Easel for portability, so there is a route, but it means
-  changing compleasm to use PyHMMER instead of the binaries.
-* **Not a blocker: TensorFlow.** This list previously said `tensorflow-intel`
-  stalled at 2.18.0 and was archived, concluding Tiberius had no native-Windows
-  future. True of `tensorflow-intel`, not of `tensorflow`, which publishes
-  `win_amd64` wheels for every version in Tiberius's allowed range (2.17-2.20)
-  and beyond. Native Windows TensorFlow is CPU-only, so GPU still needs WSL2,
-  but the dependency itself is not the obstacle.
+* *"bioconda has no Windows channel."* True, and it only means we build the tools
+  ourselves. minimap2, miniprot, samtools, StringTie, gffcompare, gffread,
+  Red and fastp all cross-compile, with output identical to Linux. See `windows/native/`.
+* *"HMMER depends on POSIX."* The author's BUSCO Studio already ships a native
+  `hmmsearch.exe`, cross-compiled with mingw-w64.
+
+Install with `windows/setup.ps1` and run with `windows/eukgene.ps1`. Neither needs
+administrator rights. HISAT2 is not used, but was checked in case it is needed:
+2.2.3 cross-compiles without source changes and gave the same index and
+alignments as on Linux on a 2.4 Mb test genome (GPL-3).
+
+| Part | Native Windows |
+|---|---|
+| minimap2, miniprot, samtools, StringTie, gffcompare, gffread, Red, fastp | yes, `windows/native/` |
+| Workflow rules | no rule uses a shell; see `workflow/scripts/_proc.py` |
+| Tiberius on the CPU | yes, unmodified. On 2.28 Mb of *Tilletiopsis* all 761 genes and 3,999 CDS features matched an earlier WSL2 run of the whole genome (2026-12-28, Windows 11). Install plain `tensorflow`: the `[and-cuda]` extra that `hidten[tensorflow]` pulls in has no Windows packages |
+| Tiberius on an NVIDIA GPU | no. TensorFlow dropped native Windows GPU support after 2.10 |
+| compleasm, OMArk | evaluation only, not part of the user's app |
+| `datasets` (NCBI) | benchmark downloads only |
+
+Set `PYTHONUTF8=1` when starting Snakemake. Python otherwise reads our UTF-8
+files in the system code page, which is not UTF-8 on Korean Windows.
+
+Never use `shell:` in a rule. On Windows, Snakemake hands it to `cmd`, which was
+seen running only the first line of a multi-line command and reporting success.

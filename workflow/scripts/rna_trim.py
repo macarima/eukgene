@@ -37,11 +37,11 @@ Whether the input IS paired is not inferred from counting files. Two files can
 equally be two single-end runs, and guessing wrong silently mis-pairs reads.
 rna.paired is explicit, with 'auto' meaning exactly two files of short reads.
 """
-import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+from _proc import run  # noqa: E402
 
 
 def resolve_paired(reads, read_type, configured="auto"):
@@ -96,7 +96,7 @@ def summarise(json_report):
     """
     import json
     try:
-        data = json.loads(Path(json_report).read_text())
+        data = json.loads(Path(json_report).read_text(encoding="utf-8", errors="replace"))
     except (OSError, ValueError):
         return None
     before = data.get("summary", {}).get("before_filtering", {})
@@ -171,18 +171,10 @@ def main(snakemake):
                             paired, rna.get("fastp_extra", ()))
     print("running:", " ".join(command), file=sys.stderr, flush=True)
 
-    # Captured, not stdout=sys.stderr.buffer: _log.tee_stderr leaves sys.stderr
-    # without .buffer. PR #1's _proc.run supersedes this.
-    result = subprocess.run(command, stderr=subprocess.STDOUT,
-                            stdout=subprocess.PIPE)
-    if result.stdout:
-        print(result.stdout.decode("utf-8", "replace"), file=sys.stderr)
-
-    if result.returncode != 0:
-        raise SystemExit(
-            f"fastp exited {result.returncode}.\n"
-            f"command: {' '.join(command)}"
-        )
+    try:
+        run(command, log=snakemake.log[0])
+    except SystemExit as exc:
+        raise SystemExit(f"{exc}\ncommand: {' '.join(command)}") from None
 
     for path in outputs:
         if not path.exists():

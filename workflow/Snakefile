@@ -45,7 +45,7 @@ rule annotate:
     benchmarking: it is for the user writing a paper, not for us.
     """
     input:
-        expand(str(WORK / "{sample}" / "final.gff3"), sample=SAMPLES),
+        expand((WORK / "{sample}" / "final.gff3").as_posix(), sample=SAMPLES),
         WORK / "report" / "citations.bib",
         WORK / "report" / "citations.txt",
 

@@ -240,26 +240,20 @@ samtools:
 fastp:
   rules: [rna_trim_pe, rna_trim_se]
   plain: >-
-    Chen S. Ultrafast one-pass FASTQ data preprocessing, quality control, and
-    deduplication using fastp. iMeta. 2023;2:e107. doi:10.1002/imt2.107
-  verified: true        # checked: fastp README citations section
-  # NOTE ON WHICH PAPER. Upstream's "you can cite fastp as" line names the 2025
-  # iMeta paper for fastp 1.0 (doi:10.1002/imt2.70078). We pin fastp=0.24.0,
-  # which predates 1.0, so the 2023 paper is the one that describes what we
-  # actually run. Citing the 1.0 paper for a 0.x binary would misdescribe the
-  # method in somebody's paper. If the pin moves to 1.x, move this to
-  # 10.1002/imt2.70078.
-  # Upstream's README is internally inconsistent here: one link's text reads
-  # 10.1002/imt2.107 while its href is 10.1002/imt2.70078. Both DOIs are real
-  # and distinct; the text is the 2023 paper and the href the 2025 one.
+    Chen S. fastp 1.0: An ultra-fast all-round tool for FASTQ data quality
+    control and preprocessing. iMeta. 2025;4(5):e70078. doi:10.1002/imt2.70078
+  verified: true        # checked: "you can cite fastp as" in the fastp 1.4.0 README
+  # The paper for fastp 1.x, which is what we pin. The 2023 paper
+  # (10.1002/imt2.107) describes 0.x.
   bibtex: |
-    @article{chen2023fastp,
+    @article{chen2025fastp,
       author  = {Chen, Shifu},
-      title   = {Ultrafast one-pass FASTQ data preprocessing, quality control,
-                 and deduplication using fastp},
+      title   = {fastp 1.0: An ultra-fast all-round tool for {FASTQ} data quality
+                 control and preprocessing},
       journal = {iMeta},
-      volume  = {2},
-      pages   = {e107},
-      year    = {2023},
-      doi     = {10.1002/imt2.107}
+      volume  = {4},
+      number  = {5},
+      pages   = {e70078},
+      year    = {2025},
+      doi     = {10.1002/imt2.70078}
     }

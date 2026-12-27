@@ -13,18 +13,19 @@ Masking failure warns and continues; it never aborts the run.
 """
 
 rule mask_external:
-    # Copied, not symlinked. `ln -sf $(realpath ...)` needs a POSIX shell, and
-    # Windows restricts symlink creation to privileged or developer-mode
-    # accounts -- the native port is now the default direction, so no rule may
-    # depend on either. run_once over a genome-sized file is cheap next to
-    # inference.
+    # Linked where the platform allows it, copied where it does not: Windows
+    # restricts symlinks to privileged or developer-mode accounts. See
+    # link_or_copy in _proc.py.
     input:
         fasta = lambda w: config["mask"]["external_fasta"],
     output:
-        WORK / "{sample}" / "mask" / "genome.softmasked.fa",
-    run:
-        import shutil
-        shutil.copyfile(input.fasta, output[0])
+        fasta = WORK / "{sample}" / "mask" / "genome.softmasked.fa",
+    params:
+        mode = "link",
+    log:
+        WORK / "{sample}" / "logs" / "mask_external.log",
+    script:
+        "../scripts/import_genome.py"
 
 
 rule mask_red:

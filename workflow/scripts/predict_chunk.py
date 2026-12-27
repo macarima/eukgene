@@ -302,7 +302,7 @@ def apply_id_prefix(gff3_path, prefix):
     """
     path = Path(gff3_path)
     tmp = path.with_suffix(path.suffix + ".tmp")
-    with path.open(encoding="utf-8") as src, tmp.open("w", encoding="utf-8") as dst:
+    with path.open(encoding="utf-8") as src, tmp.open("w", encoding="utf-8", newline="\n") as dst:
         for line in src:
             if not line.strip() or line.startswith("#"):
                 dst.write(line)
@@ -387,7 +387,7 @@ def main(snakemake):
     # for a short scaffold. Create the file so the DAG does not stall on a
     # missing output that is not an error.
     if not out_gff3.exists():
-        out_gff3.write_text("##gff-version 3\n")
+        out_gff3.write_text("##gff-version 3\n", encoding="utf-8", newline="\n")
 
     # Must come after the run: Tiberius rewrites the file in place when it
     # applies its own post-processing, so prefixing earlier would be undone.

@@ -47,11 +47,11 @@ masking happened.
 """
 import os
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+from _proc import run  # noqa: E402
 
 RED_EXTENSION = ".fa"      # the only extension readChromList collects
 RED_OUTPUT_EXTENSION = ".msk"
@@ -112,7 +112,7 @@ def softmasked_fraction(fasta_path):
 
 
 def write_status(path, state, detail):
-    Path(path).write_text(f"{state}\n{detail}\n")
+    Path(path).write_text(f"{state}\n{detail}\n", encoding="utf-8", newline="\n")
 
 
 def main(snakemake):
@@ -131,27 +131,16 @@ def main(snakemake):
     command = build_command(staging, mask_dir, threads)
     print("running:", " ".join(command), file=sys.stderr, flush=True)
 
-    # NOTE: not stdout=sys.stderr.buffer. _log.tee_stderr replaces sys.stderr
-    # with a _Tee that has neither .buffer nor fileno(), so that raised
-    # AttributeError before the tool even started. Capturing and writing the
-    # text through works under the tee and needs no real file descriptor.
-    # PR #1 replaces this with _proc.run; that is the shared mechanism and
-    # should win. This is the minimal fix so a run from main is not broken
-    # while that is in flight.
+    failure = None
     try:
-        result = subprocess.run(command, stderr=subprocess.STDOUT,
-                                stdout=subprocess.PIPE)
-        if result.stdout:
-            print(result.stdout.decode("utf-8", "replace"), file=sys.stderr)
-        returncode = result.returncode
-        failure = None
-    except FileNotFoundError:
-        returncode = None
-        failure = "Red is not on PATH"
+        run(command, log=snakemake.log[0])
+    except SystemExit as exc:
+        # The first line says what happened; the rest repeats the log.
+        failure = str(exc).splitlines()[0]
 
     produced = expected_output(mask_dir, staged)
 
-    if failure is None and returncode == 0 and produced.exists():
+    if failure is None and produced.exists():
         shutil.copyfile(produced, out_fasta)
         fraction = softmasked_fraction(out_fasta)
         write_status(status, STATUS_MASKED,
@@ -163,8 +152,6 @@ def main(snakemake):
     else:
         if failure is not None:
             reason = failure
-        elif returncode != 0:
-            reason = f"Red exited {returncode}"
         else:
             reason = f"Red wrote no {produced.name}"
         print(f"WARNING: masking failed ({reason}); continuing with the "

@@ -41,12 +41,12 @@ PORTABILITY
 Python throughout: no shell, no pipes, no POSIX-only utilities, because the
 native Windows port is now the default direction.
 """
-import subprocess
 import sys
 from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+from _proc import run  # noqa: E402
 
 NOT_SORTED = "not sorted"
 DEFAULT_LABEL = "STRG"
@@ -89,7 +89,7 @@ def introns_from_gtf(gtf_path):
     strands = {}
     seqnames = {}
 
-    with open(gtf_path) as handle:
+    with open(gtf_path, encoding="utf-8") as handle:
         for line in handle:
             if line.startswith("#"):
                 continue
@@ -129,7 +129,7 @@ def introns_from_gtf(gtf_path):
 
 def write_introns(introns, path):
     rows = sorted(introns.items(), key=lambda kv: (kv[0][0], kv[0][1], kv[0][2]))
-    with open(path, "w") as handle:
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
         handle.write("seqname\tstart\tend\tstrand\tn_transcripts\tmax_coverage\n")
         for (seqname, start, end, strand), (count, cov) in rows:
             handle.write(f"{seqname}\t{start}\t{end}\t{strand}\t{count}\t{cov:.4f}\n")
@@ -161,30 +161,17 @@ def main(snakemake):
     print(f"read_type={'long' if long_reads else 'short'}; running:",
           " ".join(command), file=sys.stderr, flush=True)
 
-    # NOTE: not stdout=sys.stderr.buffer. _log.tee_stderr replaces sys.stderr
-    # with a _Tee that has neither .buffer nor fileno(), so that raised
-    # AttributeError before the tool even started. Capturing and writing the
-    # text through works under the tee and needs no real file descriptor.
-    # PR #1 replaces this with _proc.run; that is the shared mechanism and
-    # should win. This is the minimal fix so a run from main is not broken
-    # while that is in flight.
-    result = subprocess.run(command, stderr=subprocess.PIPE, stdout=subprocess.PIPE)
-    if result.stdout:
-        print(result.stdout.decode("utf-8", "replace"), file=sys.stderr)
-    stderr_text = (result.stderr or b"").decode("utf-8", "replace")
-    if stderr_text:
-        print(stderr_text, file=sys.stderr)
-
-    if result.returncode != 0:
+    try:
+        run(command, log=snakemake.log[0])
+    except SystemExit as exc:
         hint = ""
-        if NOT_SORTED in stderr_text:
+        if NOT_SORTED in str(exc):
             hint = ("\nStringTie reports the BAM is not coordinate-sorted. "
                     "rna_align sorts and indexes it, so this means the file was "
                     "replaced or truncated after that rule ran.")
         raise SystemExit(
-            f"stringtie exited {result.returncode}.\n"
-            f"command: {' '.join(command)}{hint}"
-        )
+            f"{exc}\ncommand: {' '.join(command)}{hint}"
+        ) from None
 
     if not out_gtf.exists():
         raise SystemExit(

@@ -17,18 +17,5 @@ rule download_genome:
         WORK / "{sample}" / "logs" / "download.log",
     conda:
         "../envs/download.yaml"
-    shell:
-        r"""
-        set -euo pipefail
-        if [ "{params.acc}" = "MANUAL" ]; then
-          echo "ERROR: {wildcards.sample} needs a manually supplied genome/annotation" >&2
-          exit 1
-        fi
-        tmp=$(mktemp -d)
-        datasets download genome accession {params.acc} \
-          --include genome,gff3 --filename "$tmp/d.zip" &> {log}
-        unzip -q -o "$tmp/d.zip" -d "$tmp/x"
-        find "$tmp/x" -name '*_genomic.fna' -exec cat {{}} + > {output.fasta}
-        find "$tmp/x" -name 'genomic.gff'   -exec cat {{}} + > {output.gff}
-        rm -rf "$tmp"
-        """
+    script:
+        "../scripts/download_genome.py"

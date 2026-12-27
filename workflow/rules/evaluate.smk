@@ -43,8 +43,8 @@ rule gffcompare:
         WORK / "{sample}" / "logs" / "gffcompare.log",
     conda:
         "../envs/gffcompare.yaml"
-    shell:
-        "gffcompare -r {input.ref} -o {params.prefix} {input.pred} &> {log}"
+    script:
+        "../scripts/run_gffcompare.py"
 
 
 # compleasm twice, over the same lineage and --odb. The two answer different
@@ -121,8 +121,8 @@ rule extract_proteins:
         WORK / "{sample}" / "logs" / "extract_proteins.log",
     conda:
         "../envs/gffread.yaml"
-    shell:
-        "gffread -y {output.proteins} -g {input.fasta} {input.gff} &> {log}"
+    script:
+        "../scripts/extract_proteins.py"
 
 
 def _metric_inputs(wildcards):

@@ -1,0 +1,68 @@
+diff --git a/src/jsonreporter.cpp b/src/jsonreporter.cpp
+index 50a023a..d5ffebb 100644
+--- a/src/jsonreporter.cpp
++++ b/src/jsonreporter.cpp
+@@ -166,7 +166,14 @@ void JsonReporter::report(FilterResult* result, Stats* preStats1, Stats* postSta
+         postStats2 -> reportJson(ofs, "\t");
+     }
+ 
+-    ofs << "\t\"command\": " << "\"" << command << "\"" << endl;
++    // Windows paths have backslashes, and a file name may have quotes elsewhere
++    string escaped;
++    for (char ch : command) {
++        if (ch == '"' || ch == '\\')
++            escaped += '\\';
++        escaped += ch;
++    }
++    ofs << "\t\"command\": " << "\"" << escaped << "\"" << endl;
+ 
+     ofs << "}";
+ }
+\ No newline at end of file
+diff --git a/src/overlapanalysis.cpp b/src/overlapanalysis.cpp
+index 24dfc85..3a41967 100644
+--- a/src/overlapanalysis.cpp
++++ b/src/overlapanalysis.cpp
+@@ -16,7 +16,11 @@ OverlapResult OverlapAnalysis::analyze(Read* r1, Read* r2, int overlapDiffLimit,
+ // ported from the python code of AfterQC
+ OverlapResult OverlapAnalysis::analyze(string*  r1, string*  r2, int diffLimit, int overlapRequire, double diffPercentLimit, bool allowGap) {
+     // Reuse thread_local buffer to avoid per-call allocation
+-    thread_local string rcr2;
++    // (a plain pointer: destructors of thread_local objects crash at thread end with static mingw-w64)
++    static thread_local string* rcBuf = NULL;
++    if(!rcBuf)
++        rcBuf = new string();
++    string& rcr2 = *rcBuf;
+     int len2 = r2->length();
+     rcr2.resize(len2);
+     fastp_simd::reverseComplement(r2->c_str(), &rcr2[0], len2);
+diff --git a/src/writerthread.cpp b/src/writerthread.cpp
+index 5d21091..88f8af5 100644
+--- a/src/writerthread.cpp
++++ b/src/writerthread.cpp
+@@ -2,6 +2,7 @@
+ #include "util.h"
+ #include <memory.h>
+ #include <unistd.h>
++#include "fastp_port.h"
+ #include <fcntl.h>
+ #include <cerrno>
+ #include <cstring>
+@@ -96,7 +97,7 @@ void WriterThread::output(){
+     if (mPwriteMode) return;  // no-op
+     SingleProducerSingleConsumerList<string*>* list = mBufferLists[mWorkingBufferList];
+     if(!list->canBeConsumed()) {
+-        usleep(100);
++        fp_short_wait();
+     } else {
+         string* str = list->consume();
+         mWriter1->write(str->data(), str->length());
+@@ -139,7 +140,7 @@ void WriterThread::inputPwrite(int tid, string* data) {
+     if (seq > 0) {
+         size_t prevSlot = (seq - 1) & (OFFSET_RING_SIZE - 1);
+         while (mOffsetRing[prevSlot].published_seq.load(std::memory_order_acquire) != seq - 1) {
+-            std::this_thread::sleep_for(std::chrono::microseconds(1));
++            fp_short_wait();
+         }
+         offset = mOffsetRing[prevSlot].cumulative_offset.load(std::memory_order_relaxed);
+     }

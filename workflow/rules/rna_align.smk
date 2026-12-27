@@ -140,11 +140,6 @@ rule rna_align:
         index_batch = lambda w: f"{max(4, int((genome_mb(w.sample) or 4000) / 1000) + 1)}G",
         # splice for long reads, splice:sr for short. Must agree with StringTie's -L.
         preset = lambda w: rna_preset(),
-    shell:
-        r"""
-        set -euo pipefail
-        minimap2 -ax {params.preset} -I {params.index_batch} -t {threads} \
-          {input.fasta} {input.reads} 2> {log} \
-          | samtools sort -@ 2 -o {output.bam} -
-        samtools index {output.bam}
-        """
+        paired = lambda w: rna_is_paired(w.sample, _raw_reads(w)),
+    script:
+        "../scripts/rna_align.py"
