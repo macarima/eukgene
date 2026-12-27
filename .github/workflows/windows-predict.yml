@@ -3,7 +3,7 @@
 name: Windows prediction
 on:
   push:
-    paths: ["windows/*", "workflow/rules/predict.smk", "workflow/scripts/*predict*", "workflow/envs/tiberius.yaml", "config/fork.yaml", ".github/workflows/windows-predict.yml"]
+    paths: ["windows/*", "workflow/rules/predict.smk", "workflow/rules/common.smk", "workflow/scripts/_memmodel.py", "workflow/scripts/*predict*", "workflow/envs/tiberius.yaml", "config/fork.yaml", ".github/workflows/windows-predict.yml"]
   workflow_dispatch:
 permissions:
   contents: read
