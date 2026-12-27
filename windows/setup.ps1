@@ -8,6 +8,8 @@ administrator rights. Everything goes into one folder; delete it to uninstall.
         artifact of the "Windows tools" workflow)
 -Dir    where to install; default %LOCALAPPDATA%\eukgene
 
+Needs a 64-bit Windows computer with at least 16 GB of memory.
+
 Run it again to repair or update. Then use windows\eukgene.ps1.
 #>
 param(
@@ -28,6 +30,10 @@ function Get-Archive($url, $to) {
 $needed = 'minimap2', 'miniprot', 'samtools', 'stringtie', 'gffcompare', 'gffread', 'Red', 'fastp'
 $missing = $needed | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Tools "$_.exe")) }
 if ($missing) { throw "Not found in ${Tools}: $($missing -join ', ')" }
+
+# The size of the modules: Windows itself reports less than is installed.
+$ram = (Get-CimInstance Win32_PhysicalMemory | Measure-Object Capacity -Sum).Sum / 1GB
+if ($ram -and $ram -lt 16) { Write-Warning "This computer has $ram GB of memory. eukgene is made for 16 GB or more, so runs may be slow or fail." }
 
 New-Item -ItemType Directory -Force "$Dir\bin" | Out-Null
 $Dir = (Resolve-Path -LiteralPath $Dir).ProviderPath
