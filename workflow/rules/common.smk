@@ -58,6 +58,31 @@ wildcard_constraints:
 # so OFF is the default, not the permanent answer.
 # --------------------------------------------------------------------------
 
+def _model_seq_len_registry():
+    """Read each vendored model config's default_seq_len: name -> int.
+
+    This is per MODEL, not global, and the spread is wide: 100_080 for
+    chlorophyta, diatoms and fungi; 200_070 for angiosperms; 400_050 for
+    vertebrates and both mammalia models; 500_040 for insecta.
+
+    Pinning one value globally was wrong. 100_080 is correct for exactly the
+    three clades stage 1 happens to test, so the nine-genome reproduction was
+    unaffected — by luck, not design. On a vertebrate it would have run the model
+    at a quarter of its intended window, and on insecta a fifth.
+    """
+    registry = {}
+    for path in sorted(Path("resources/tiberius_model_cfg").glob("*.yaml")):
+        for line in path.read_text().splitlines():
+            if line.startswith("default_seq_len:"):
+                raw = line.split(":", 1)[1].split("#")[0].strip()
+                try:
+                    registry[path.stem] = int(raw.replace("_", ""))
+                except ValueError:
+                    pass
+                break
+    return registry
+
+
 def _model_registry():
     """Read the vendored upstream model configs: name -> softmasking flag.
 
@@ -76,6 +101,51 @@ def _model_registry():
 
 
 MODEL_REGISTRY = _model_registry()
+MODEL_SEQ_LEN = _model_seq_len_registry()
+
+# The window the memory model was fitted at. Every measured figure in MEM_MODEL
+# comes from runs at this seq_len, so a different window must be scaled, not
+# assumed away.
+REFERENCE_SEQ_LEN = 100_080
+
+
+def resolve_seq_len(sample=None):
+    """The inference window for a sample: config override, else the model's own.
+
+    Upstream's check_seq_len requires divisibility by 9 and by 2, which every
+    vendored default already satisfies.
+    """
+    configured = config["predictors"]["tiberius"].get("seq_len")
+    if configured:
+        return int(configured)
+    model = RESOLVED_MODELS.get(sample) if sample else None
+    if model and model in MODEL_SEQ_LEN:
+        return MODEL_SEQ_LEN[model]
+    return REFERENCE_SEQ_LEN
+
+
+def worst_case_seq_len():
+    """The largest window any sample in play will use.
+
+    Memory is budgeted against the worst case, because one rule's declaration
+    has to cover whichever sample the scheduler runs first.
+    """
+    configured = config["predictors"]["tiberius"].get("seq_len")
+    if configured:
+        return int(configured)
+    lengths = [resolve_seq_len(s) for s in SAMPLES]
+    return max(lengths) if lengths else REFERENCE_SEQ_LEN
+
+
+def seq_len_factor():
+    """How much the window inflates the per-batch cost, against the fitted one.
+
+    Peak tracks batch_size * seq_len, so a vertebrates run at 400_050 costs
+    roughly four times per batch element what the fitted fungal runs did. Left
+    unscaled, every memory figure for vertebrates, mammalia, insecta and
+    angiosperms would be an underestimate.
+    """
+    return worst_case_seq_len() / REFERENCE_SEQ_LEN
 
 # Which clades actually have a softmasking variant among the CURRENT models.
 # As of 2026-12 this is Mammalia alone; the softmasking variants for
@@ -443,7 +513,9 @@ def group_limit_mb(batch_size, budget):
     # here rather than adding it to the declaration afterwards is what keeps the
     # batch search and the declared memory one answer instead of two.
     longest_mb = worst_case_longest_mb() or 0.0
-    available = (budget * 0.9 - batch_size * MB_PER_BATCH_UNIT - MEM_MARGIN_MB
+    available = (budget * 0.9
+                 - batch_size * MB_PER_BATCH_UNIT * seq_len_factor()
+                 - MEM_MARGIN_MB
                  - longest_mb * MB_PER_CHUNK_MB)
     return available / MB_PER_CHUNK_MB
 
@@ -480,8 +552,8 @@ def predicted_peak_mb(batch_size):
     """
     longest_mb = worst_case_longest_mb()
     extra = (longest_mb or 0.0) * MB_PER_CHUNK_MB
-    return int(batch_size * MB_PER_BATCH_UNIT + chunk_mem_mb(batch_size)
-               + extra + MEM_MARGIN_MB)
+    return int(batch_size * MB_PER_BATCH_UNIT * seq_len_factor()
+               + chunk_mem_mb(batch_size) + extra + MEM_MARGIN_MB)
 
 
 def resolve_batch_size():

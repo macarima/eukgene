@@ -51,7 +51,7 @@ rule predict_chunk:
         gff3 = WORK / "{sample}" / "predict" / "{predictor}" / "parts" / "{chunk}.gff3",
     params:
         model_cfg   = model_cfg,
-        seq_len     = config["predictors"]["tiberius"]["seq_len"],
+        seq_len     = lambda w: resolve_seq_len(w.sample),
         batch_size  = BATCH_SIZE,
         backend     = inference_backend,
         # Taken from the resolved model, never from a config key of its own.

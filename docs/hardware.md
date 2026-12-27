@@ -472,3 +472,38 @@ established is the direction and the mechanism, not the figures.
 Measuring one real long chromosome is now the highest-value measurement
 outstanding, because it decides whether vertebrates are reachable on consumer
 hardware at all. Until then nothing should claim they are.
+
+## seq_len is per model, and the memory model has to scale with it
+
+`seq_len` was pinned globally at 100080 in `config/config.yaml`, with a comment
+saying it matched upstream's `default_seq_len`. It matches *one clade group's*:
+
+| model | default_seq_len |
+|---|---|
+| chlorophyta, diatoms, fungi | 100_080 |
+| angiosperms | 200_070 |
+| vertebrates, mammalia (both) | 400_050 |
+| insecta | 500_040 |
+
+Those three at 100_080 are exactly the clades stage 1 tests, so the nine-genome
+reproduction was unaffected — by luck, not design. A vertebrate would have run at
+a quarter of its intended window and insecta at a fifth. `seq_len` is now `null`
+by default and resolved per model, with the config value kept as a deliberate
+override.
+
+The memory consequence is larger than the accuracy one. Every figure in
+`MEM_MODEL` was measured at 100080, and peak tracks `batch_size * seq_len`, so
+`seq_len_factor()` scales the batch term. Unscaled, every memory figure for
+vertebrates, mammalia, insecta and angiosperms was an underestimate — on exactly
+the clades that have the long chromosomes.
+
+At the vertebrates window the batch term alone is 68.6 GiB at `batch_size` 16,
+17.1 GiB at 4, and 4.3 GiB at 1, against budgets of 14, 28 and 44 GB. Batch 16 is
+out on every profile before a base is read.
+
+This does **not** supersede the chromosome series being measured at 100080. That
+series answers the structural question — whether a single sequence's length
+drives memory — and holding the window fixed is what makes its points
+comparable. The product answer for vertebrates needs a second series at 400050,
+and the figures above are still extrapolation from a slope fitted on grouped
+short sequences.

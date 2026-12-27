@@ -291,9 +291,49 @@ def test_batch_size_is_pinned_in_config():
     reproducibility depend on which GPU happens to be in the machine."""
     text = (Path(__file__).resolve().parents[1] / "config" / "config.yaml").read_text()
     assert "batch_size: 16" in text
-    assert "seq_len: 100080" in text
-    # seq_len must satisfy upstream's own constraint.
-    assert 100080 % 9 == 0 and 100080 % 2 == 0
+
+
+def test_seq_len_comes_from_the_model_not_from_one_global_pin():
+    """seq_len was pinned globally at 100080. That is each model's OWN tuned
+    window for chlorophyta, diatoms and fungi — the three clades stage 1 tests —
+    and wrong for every other: 200_070 angiosperms, 400_050 vertebrates and
+    mammalia, 500_040 insecta. A vertebrate would have run at a quarter of its
+    intended window, and the reproduction was unaffected only by luck.
+    """
+    root = Path(__file__).resolve().parents[1]
+    text = (root / "config" / "config.yaml").read_text()
+    assert "seq_len: null" in text, "a global pin is wrong for most clades"
+
+    common = (RULES / "common.smk").read_text()
+    assert "def resolve_seq_len(" in common
+    assert "MODEL_SEQ_LEN" in common
+
+    # Every vendored default must satisfy upstream's own check_seq_len.
+    cfgs = sorted((root / "resources" / "tiberius_model_cfg").glob("*.yaml"))
+    assert cfgs, "no vendored model configs; this test is checking nothing"
+    seen = set()
+    for cfg in cfgs:
+        for line in cfg.read_text().splitlines():
+            if line.startswith("default_seq_len:"):
+                value = int(line.split(":", 1)[1].split("#")[0].strip().replace("_", ""))
+                assert value % 9 == 0 and value % 2 == 0, (cfg.name, value)
+                seen.add(value)
+                break
+    assert len(seen) > 1, "the spread this test exists for is gone"
+
+
+def test_the_memory_model_scales_with_the_window_it_was_fitted_at():
+    """Every measured figure in MEM_MODEL comes from runs at seq_len 100080.
+    Peak tracks batch_size * seq_len, so a vertebrates run at 400050 costs about
+    four times per batch element. Unscaled, every memory figure for vertebrates,
+    mammalia, insecta and angiosperms would be an underestimate — on exactly the
+    clades with the long chromosomes."""
+    common = (RULES / "common.smk").read_text()
+    assert "REFERENCE_SEQ_LEN = 100_080" in common
+    assert "def seq_len_factor(" in common
+    # It must be applied to the batch term in BOTH the search and the
+    # declaration, or the two disagree again.
+    assert common.count("MB_PER_BATCH_UNIT * seq_len_factor()") >= 2
 
 
 def test_memory_model_is_fitted_to_the_measured_series():
