@@ -130,3 +130,37 @@ Two things the wrapper handles that a naive scatter-gather would not:
   split writes a manifest, and the gather refuses to merge if a chunk named
   there is absent, so a dead chunk cannot reach the gate as "the reproduction
   came up a bit low".
+
+
+## Diagnosing a baseline mismatch, without a native Linux run
+
+The original plan, if reproduced numbers disagreed with the published ones, was
+to re-run on a native Linux install to separate our code from the environment as
+a cause. **That option is closed**: the only Linux installs available are on
+disks the owner has instructed us never to touch, under any circumstances. It is
+not a fallback and should not be written down as one again.
+
+The variable native Linux was isolating — "is it us or is it the environment?" —
+can be isolated without changing OS, by changing the driver instead. Work down
+this ladder, stopping at the first step that explains the gap:
+
+1. **Run upstream's `tiberius` CLI bare, in the same WSL2 environment, on one
+   species.** No Snakemake, no our-wrapper, no chunking. If that reproduces the
+   published numbers, the environment is exonerated and our code is implicated.
+   If it also falls short, our code is exonerated and the cause is upstream
+   version or environment. This is the direct substitute for the native Linux
+   run and costs one invocation.
+2. **If bare upstream also falls short: pin TensorFlow and Tiberius to the
+   versions the baselines were measured with (1.1.5–1.1.8)** and repeat step 1.
+   That splits "version gap" from "environment". The published `tiberius_version`
+   per clade is in each vendored `model_cfg/*.yaml`.
+3. **If bare upstream reproduces but ours does not: run ours unchunked.** That
+   splits our scatter-gather from the rest of our wrapper, and is the measurement
+   the split_genome docstring says is still owed.
+4. **Shape of the shortfall, as already recorded:** uniformly slightly short
+   across all ten species points at the version gap; one or two species short
+   points at our wrapper.
+
+What none of these may do is move `baseline_tolerance_f1` to make the gate pass.
+A guard loosened to admit a failing run has stopped being a guard, and the same
+rule is written against `MEM_MODEL` and the preflight check.
