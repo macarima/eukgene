@@ -39,6 +39,23 @@ one over 45 GiB. Hence a 90 Mb genome of 30 Mb chromosomes is heavier than a
 120 Mb genome of short scaffolds, and a preflight check keyed on total size
 would clear exactly the cases that fail.
 
+### Two things we deliberately do not do
+
+**We never split a long chromosome to fit memory.** It would work, and it is the
+obvious lever once a single sequence exceeds the group cap. A gene spanning the
+cut would be predicted wrongly at the join, and accuracy is the whole case for
+this project over the alternatives -- trading it for memory is the one trade we
+should not make. Recorded as a decision so a later reader does not mistake the
+missing feature for an oversight.
+
+**We never select `batch_size=1` automatically.** Batch 2 is kept: measured at
+1.6 GiB in 60 s natively against batch 4's 2.2 GiB in 52 s, and 7.6 GiB in 14:54
+under WSL -- slower, but it finishes, and on a tight machine a user may
+reasonably choose that. Batch 1 is different in kind, not degree: 98 minutes
+without finishing a stage batch 2 finishes in 10:40. When the budget admits only
+batch 1, the run warns and says the genome needs more memory instead of quietly
+selecting a setting that does not complete.
+
 CPU-only is the floor and must always work. A GPU is an **optional accelerator
 that is detected and used when present**, never a requirement. There is
 deliberately no "require GPU" setting.
