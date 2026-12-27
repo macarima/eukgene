@@ -632,3 +632,17 @@ class _InputStub(list):
         super().__init__(items)
         for key, value in kwargs.items():
             setattr(self, key, value)
+
+
+def test_peak_memory_comes_from_max_rss_not_max_pss():
+    """max_pss reads 0 on native Windows; max_rss is populated and counts
+    children, which is what we need since the tool runs in a subprocess.
+    Verified on GitHub Actions by the Windows porting thread.
+    """
+    from pathlib import Path as P
+    src = (P(__file__).resolve().parents[1] / "workflow" / "scripts"
+           / "summarize_metrics.py").read_text()
+    body = src[src.index("def parse_benchmark("):]
+    body = body[:body.index("\ndef ")]
+    assert '"max_rss"' in body
+    assert "max_pss" not in body.split('"""')[2], "max_pss is 0 on Windows"

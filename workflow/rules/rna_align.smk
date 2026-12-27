@@ -63,7 +63,10 @@ def _trimmed_reads(wildcards):
     raw = _raw_reads(wildcards)
     if not rna_trimming_enabled():
         return raw
-    n = 2 if rna_is_paired(wildcards.sample, raw) else 1
+    # One trimmed file per input file. Returning fewer silently drops reads:
+    # that is the bug this replaced, where a sample with three single-end runs
+    # was aligned from the first one alone.
+    n = 2 if rna_is_paired(wildcards.sample, raw) else len(raw)
     return [WORK / wildcards.sample / "rna" / f"trimmed.{i + 1}.fq.gz"
             for i in range(n)]
 
@@ -89,20 +92,27 @@ rule rna_trim_pe:
         "../scripts/rna_trim.py"
 
 
+# Single end trims ONE FILE PER JOB, indexed. An earlier version took the whole
+# read list and passed only reads[0] to fastp, discarding every other file with
+# no error -- so a sample with three single-end runs was aligned from one of
+# them and nothing said so. Found by the Windows porting thread. Per-file jobs
+# also parallelise and give a QC report for each run, which a concatenation
+# would have thrown away.
 rule rna_trim_se:
     input:
-        reads = _raw_reads,
+        read = lambda w: _reads_for(w.sample)[int(w.i) - 1],
     output:
-        reads = [WORK / "{sample}" / "rna" / "trimmed.1.fq.gz"],
-        json  = WORK / "{sample}" / "rna" / "fastp.json",
-        html  = WORK / "{sample}" / "rna" / "fastp.html",
+        read = WORK / "{sample}" / "rna" / "trimmed.{i}.fq.gz",
+        json = WORK / "{sample}" / "rna" / "fastp.{i}.json",
+        html = WORK / "{sample}" / "rna" / "fastp.{i}.html",
     wildcard_constraints:
         sample = "|".join(_SINGLE_SAMPLES) if _SINGLE_SAMPLES else "^$",
+        i = r"\d+",
     threads: 4
     benchmark:
-        WORK / "{sample}" / "benchmark" / "rna_trim.tsv",
+        WORK / "{sample}" / "benchmark" / "rna_trim.{i}.tsv",
     log:
-        WORK / "{sample}" / "logs" / "rna_trim.log",
+        WORK / "{sample}" / "logs" / "rna_trim.{i}.log",
     conda:
         "../envs/fastp.yaml"
     script:

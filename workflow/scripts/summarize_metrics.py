@@ -227,6 +227,12 @@ def parse_benchmark(path):
     Snakemake writes `max_rss` in MB. This is the number that replaces every
     guess in MEM_MODEL, so read it tolerantly: a missing or malformed benchmark
     should leave the column blank, not fail a whole run's reporting.
+
+    max_rss specifically, not max_pss. Verified on native Windows (GitHub
+    Actions): max_rss is populated there and counts child processes, which is
+    what we need since the work happens in a subprocess; max_pss reads 0. A
+    parser reaching for max_pss would report every Windows run as using no
+    memory at all.
     """
     lines = [l for l in Path(path).read_text().splitlines() if l.strip()]
     if len(lines) < 2:
