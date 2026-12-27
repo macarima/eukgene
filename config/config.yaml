@@ -1,24 +1,51 @@
 # eukgene — pipeline configuration (stage 1: baseline + evaluation)
 #
-# Per the design doc, {sample} is the ONLY wildcard. Clade and evidence
-# availability are resolved through this config and input functions, so that a
-# run without RNA-seq simply produces a smaller rule graph.
+# Wildcards: {sample} and {predictor}. The design doc says {sample} only, and
+# that rule still holds for clade and evidence — both are resolved through this
+# config and through input functions, so a run without RNA-seq simply produces a
+# smaller rule graph. {predictor} is a considered exception, not drift: a
+# predictor is a real dimension of the OUTPUT (two predictors mean two
+# predictions to compare or combine), whereas a clade only selects which model a
+# single output is produced with. See docs/predictors.md.
 
 workdir: results
 
-# ---------------------------------------------------------------- model
-tiberius:
-  # Model config name as understood by `tiberius.py --model_cfg`.
-  # "auto" lets clade-router pick from the clade call.
-  model_cfg: auto
-  # NOTE: there is deliberately no `softmasking` key here. Whether the model
-  # expects softmasking is a property of the model config itself, read from
-  # resources/tiberius_model_cfg/, and it is reconciled against `mask.enabled`
-  # in one place (common.smk). A second copy here could disagree with both.
-  # Inference chunk length; null means use the model config's default_seq_len.
-  seq_len: null
-  # Scatter inference over sequences so CPU runs use more than one core.
-  scatter_by: sequence
+# ---------------------------------------------------------------- predictors
+#
+# There is more than one gene finder. Tiberius is the backbone, and Vipsania
+# (MIT, Gaius-Augustus) is a second ab initio predictor whose clade coverage is
+# largely complementary. The structures here carry a predictor dimension so that
+# adding one is configuration, not surgery.
+#
+# `active` lists which predictors a run produces output for. One name is the
+# ordinary case; two is how a comparison or a combined run is set up.
+predictors:
+  active:
+    - tiberius
+
+  tiberius:
+    # Model config name as understood by `tiberius.py --model_cfg`.
+    # "auto" lets clade-router pick from the clade call.
+    model_cfg: auto
+    # NOTE: there is deliberately no `softmasking` key here. Whether the model
+    # expects softmasking is a property of the model config itself, read from
+    # resources/tiberius_model_cfg/, and it is reconciled against `mask.enabled`
+    # in one place (common.smk). A second copy here could disagree with both.
+    # Inference chunk length; null means use the model config's default_seq_len.
+    seq_len: null
+    # Scatter inference over sequences so CPU runs use more than one core.
+    scatter_by: sequence
+
+  vipsania:
+    # NOT IMPLEMENTED in stage 1 — the key exists so the shape is right.
+    # Model is chosen by clade name or model ID; 18 models, one of them a
+    # catch-all for eukaryotes in none of the named clades.
+    model: auto
+    # Vipsania is self-supervised: finetuning on the target genome needs only
+    # the FASTA, no annotation and no evidence. Upstream recommends it and their
+    # own table shows it helping in almost every clade. It needs a GPU, so it
+    # cannot be the default across the supported hardware range.
+    finetune: false
 
 # ---------------------------------------------------------------- hardware
 #
@@ -29,17 +56,20 @@ tiberius:
 # See docs/hardware.md.
 hardware:
   # auto detects an NVIDIA GPU and uses it if the runtime can; false forces CPU.
-  # There is no "require GPU" setting on purpose.
+  # There is no "require GPU" setting on purpose: a GPU problem must degrade to a
+  # slower run, never a failed one.
   gpu: auto
-  # ONNX Runtime execution provider preference, tried in order, CPU last.
-  # CUDAExecutionProvider implements LSTM/GRU/RNN, so the recurrent backbone
-  # stays on the GPU instead of splitting the graph. DirectML is deliberately
-  # NOT in this list — see docs/hardware.md.
-  providers:
-    - CUDAExecutionProvider
-    - CPUExecutionProvider
-  # int8 quantisation is the main CPU lever. Off until measured against the
-  # baseline, because it can move accuracy and stage 1 is about pinning accuracy.
+  # Inference backend. Tiberius is TensorFlow-only upstream — it has no ONNX
+  # support at all — so "tensorflow" is the only implemented value today.
+  # TensorFlow ships wheels for linux-x86_64, macosx_arm64 and win_amd64 across
+  # Tiberius's allowed range, so this already covers every target platform.
+  #
+  # "onnx" is reserved, NOT implemented. Converting a differentiable HMM over a
+  # bidirectional LSTM is our own research task, and its only real payoff is int8
+  # quantisation for CPU speed. See docs/fork.md before pursuing it.
+  backend: tensorflow
+  # int8 quantisation is the main CPU lever, and it depends on the ONNX path.
+  # Off, and unavailable, until that exists and is measured against the baseline.
   quantize_int8: false
 
 # ---------------------------------------------------------------- masking

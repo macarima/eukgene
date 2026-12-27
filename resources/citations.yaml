@@ -53,6 +53,27 @@ tiberius_method:
       doi     = {10.1093/bioinformatics/btae685}
     }
 
+vipsania:
+  rules: [predict_chunk, predict_gather]
+  # Cited only when Vipsania is among the active predictors. Not implemented in
+  # stage 1; the entry exists so the registry covers it from the start.
+  predictors: [vipsania]
+  plain: >-
+    Krieg R, et al. Vipsania: unsupervised deep learning for ab initio gene
+    prediction. bioRxiv. 2026. doi:10.64898/2026.08.26.747235
+  verified: false       # DOI is from Vipsania's own README; the AUTHOR LIST is
+                        # NOT confirmed — only Richard Krieg, from the LICENSE.
+                        # Fetch the preprint's author list before this is used.
+  bibtex: |
+    @article{krieg2026vipsania,
+      author    = {Krieg, Richard and others},
+      title     = {Vipsania: unsupervised deep learning for ab initio gene prediction},
+      journal   = {bioRxiv},
+      year      = {2026},
+      doi       = {10.64898/2026.08.26.747235},
+      publisher = {Cold Spring Harbor Laboratory}
+    }
+
 snakemake:
   rules: []
   always: true          # every run is a Snakemake run

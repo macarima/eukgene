@@ -20,10 +20,20 @@ from pathlib import Path
 import yaml
 
 
-def used_tools(registry, rules_run, always_include=True):
-    """Tools whose rules appear in this run, plus the unconditional ones."""
+def used_tools(registry, rules_run, predictors=None, always_include=True):
+    """Tools whose rules appear in this run, plus the unconditional ones.
+
+    An entry may also name `predictors`, meaning it is specific to a gene finder
+    rather than to a rule. Several predictors share the same rules — they differ
+    by the {predictor} wildcard, not by rule name — so rule membership alone
+    would cite every predictor on every run.
+    """
+    predictors = set(predictors or [])
     out = []
     for name, entry in registry.items():
+        required = entry.get("predictors")
+        if required and not (set(required) & predictors):
+            continue
         if entry.get("always") and always_include:
             out.append(name)
         elif set(entry.get("rules") or []) & set(rules_run):
@@ -75,7 +85,7 @@ def main(snakemake):
     if getattr(snakemake.input, "versions", None):
         versions = json.loads(Path(snakemake.input.versions).read_text())
 
-    names = used_tools(registry, rules_run)
+    names = used_tools(registry, rules_run, predictors=snakemake.params.predictors)
     Path(snakemake.output.bib).write_text(render_bibtex(registry, names))
     Path(snakemake.output.txt).write_text(render_plain(registry, names, versions))
 

@@ -1,9 +1,32 @@
-# Tiberius inference. pip-installed so the same env works on linux-64,
-# osx-arm64 and (via WSL2) Windows. ONNX Runtime is the CPU inference path.
+# Tiberius inference, pinned.
+#
+# Three things here are deliberate and were wrong in the first draft:
+#
+# 1. python >=3.12. Tiberius 2.1.0's pyproject sets requires-python = ">=3.12".
+#    The earlier python=3.11 pin would simply not have installed.
+# 2. Installed from a git tag, not from PyPI. There is no `tiberius` package on
+#    PyPI (404); upstream's own quick start clones and runs `pip install .`.
+# 3. bricks2marble, hidten and tensorflow are pinned exactly. Upstream declares
+#    them as `>=`, which means the differentiable-HMM layer and the data
+#    structures could float under us between runs. That is not acceptable for a
+#    baseline reproduction, so the floor versions are pinned here.
+#
+# TensorFlow, not ONNX Runtime: Tiberius has no ONNX support upstream (no
+# dependency, no mention anywhere in the repo). See docs/fork.md.
 channels: [conda-forge, bioconda]
 dependencies:
-  - python=3.11
+  - python>=3.12
   - pip
   - pip:
-      - tiberius
-      - onnxruntime
+      - tensorflow==2.20.0
+      - bricks2marble[tf]==0.2.0
+      - hidten[tensorflow]==1.0.0
+      - numpy
+      - biopython
+      - requests
+      - packaging>=23.0
+      - pandas
+      - rich
+      - pyyaml
+      # Pinned to the tag recorded in config/fork.yaml. Keep the two in step.
+      - git+https://github.com/Gaius-Augustus/Tiberius@v2.1.0

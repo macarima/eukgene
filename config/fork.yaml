@@ -1,0 +1,45 @@
+# The upstream commit this fork is pinned to.
+#
+# Kept as data rather than only in the env file so that record_versions and the
+# citation list can report it, and so a reproduction can be tied to an exact
+# upstream state.
+
+tiberius:
+  repo: https://github.com/Gaius-Augustus/Tiberius
+  tag: v2.1.0
+  commit: 58f0e287181c7652b9b77ab62dc4ee8d7a2ff9bf   # == HEAD of main on 2026-12-27
+  license: MIT
+
+# Upstream leaves these as `>=`, so they are pinned here instead. They hold the
+# parts that matter most: bricks2marble has the sequence/annotation structures
+# and the pre/postprocessing, hidten has the differentiable HMM.
+dependencies:
+  bricks2marble: 0.2.0
+  hidten: 1.0.0
+  tensorflow: 2.20.0        # upstream allows >=2.17,<2.21
+
+# IMPORTANT, and the main risk to the stage 1 gate.
+#
+# The published per-species numbers in benchmarks/ were produced with Tiberius
+# 1.1.5 to 1.1.8, per the `tiberius_version` field of each model config:
+#
+#   mammalia_*_v2  1.1.5     vertebrates  1.1.7     insecta   1.1.7
+#   angiosperms    1.1.6     fungi        1.1.7     diatoms   1.1.8
+#   chlorophyta    1.1.7
+#
+# We are pinning 2.1.0, so the reproduction crosses a major version boundary.
+# The weights are expected to load — `tiberius_version` documents the version
+# that trained them, and 2.x reads the same model_cfg format — but a small
+# accuracy shift from changed pre/postprocessing would be unsurprising.
+#
+# Consequence for interpreting a failed gate: a uniform small shortfall across
+# all ten species points at the version gap, not at our wrapper. A shortfall on
+# one or two species points at our wrapper. Check that shape before debugging.
+#
+# If the gap turns out to be real and large, the fallback is to pin 1.1.8 for
+# the baseline run only, confirm the numbers, then re-measure 2.1.0 against our
+# own reproduction and carry that forward as the reference. Do not silently
+# widen baseline_tolerance_f1 to make the gate pass.
+baseline_measured_with:
+  min: 1.1.5
+  max: 1.1.8

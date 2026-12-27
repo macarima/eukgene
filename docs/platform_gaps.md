@@ -9,7 +9,7 @@ Checked 2026-12. Re-check before each release; bioconda recipes gain platforms.
 | StringTie2 | yes | yes | |
 | gffcompare | yes | yes | |
 | gffread | yes | yes | |
-| Tiberius inference | yes | yes | pip + ONNX Runtime, all platforms |
+| Tiberius inference | yes | yes | TensorFlow wheels; also win_amd64. See docs/fork.md |
 | **compleasm** | yes | **no** | linux-64 only |
 | **Red** | yes | **no** | linux-64 only, no releases, 8 commits |
 
@@ -45,6 +45,17 @@ See `docs/masking.md` for the coupling with model choice.
 
 ## Windows
 
-WSL2, per the design doc. Native Windows is blocked by bioconda (Linux/macOS
-only), HMMER's POSIX dependencies, and `tensorflow-intel` having stopped at
-2.18.0 (archived 2025-06) while Tiberius needs 2.17+.
+WSL2, per the design doc. Two real blockers for native Windows, and one that
+turned out not to be:
+
+* **bioconda is Linux and macOS only**, so minimap2, miniprot, StringTie2,
+  gffcompare and Red would all have to be built and maintained by us.
+* **HMMER depends on POSIX** (pthreads and more) under compleasm. PyHMMER
+  patches HMMER/Easel for portability, so there is a route, but it means
+  changing compleasm to use PyHMMER instead of the binaries.
+* **Not a blocker: TensorFlow.** This list previously said `tensorflow-intel`
+  stalled at 2.18.0 and was archived, concluding Tiberius had no native-Windows
+  future. True of `tensorflow-intel`, not of `tensorflow`, which publishes
+  `win_amd64` wheels for every version in Tiberius's allowed range (2.17-2.20)
+  and beyond. Native Windows TensorFlow is CPU-only, so GPU still needs WSL2,
+  but the dependency itself is not the obstacle.

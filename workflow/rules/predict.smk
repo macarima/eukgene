@@ -8,7 +8,7 @@ checkpoint split_genome:
     input:
         fasta = genome,
     output:
-        directory(WORK / "{sample}" / "predict" / "chunks"),
+        directory(WORK / "{sample}" / "predict" / "{predictor}" / "chunks"),
     conda:
         "../envs/tiberius.yaml"
     script:
@@ -18,19 +18,21 @@ checkpoint split_genome:
 def _chunks(wildcards):
     d = checkpoints.split_genome.get(**wildcards).output[0]
     ids = glob_wildcards(Path(d) / "{chunk}.fa").chunk
-    return expand(str(WORK / wildcards.sample / "predict" / "parts" / "{chunk}.gff3"),
-                  chunk=ids)
+    return expand(
+        str(WORK / wildcards.sample / "predict" / wildcards.predictor
+            / "parts" / "{chunk}.gff3"),
+        chunk=ids)
 
 
 rule predict_chunk:
     input:
-        fasta = WORK / "{sample}" / "predict" / "chunks" / "{chunk}.fa",
+        fasta = WORK / "{sample}" / "predict" / "{predictor}" / "chunks" / "{chunk}.fa",
     output:
-        gff = WORK / "{sample}" / "predict" / "parts" / "{chunk}.gff3",
+        gff = WORK / "{sample}" / "predict" / "{predictor}" / "parts" / "{chunk}.gff3",
     params:
         model_cfg = model_cfg,
-        seq_len   = config["tiberius"]["seq_len"],
-        providers = providers,
+        seq_len   = config["predictors"]["tiberius"]["seq_len"],
+        backend   = inference_backend,
     threads: 4
     resources:
         mem_mb = 8000,
@@ -39,7 +41,7 @@ rule predict_chunk:
         # On CPU profiles gpu=0, this is a no-op, and chunks run in parallel.
         gpu = 1,
     log:
-        WORK / "{sample}" / "logs" / "predict_{chunk}.log",
+        WORK / "{sample}" / "logs" / "predict_{predictor}_{chunk}.log",
     conda:
         "../envs/tiberius.yaml"
     script:
@@ -50,8 +52,8 @@ rule predict_gather:
     input:
         _chunks,
     output:
-        gff = WORK / "{sample}" / "predict" / "tiberius.gff3",
+        gff = WORK / "{sample}" / "predict" / "{predictor}" / "prediction.gff3",
     log:
-        WORK / "{sample}" / "logs" / "predict_gather.log",
+        WORK / "{sample}" / "logs" / "predict_gather_{predictor}.log",
     script:
         "../scripts/predict_gather.py"

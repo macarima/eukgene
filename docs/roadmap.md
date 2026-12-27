@@ -28,11 +28,13 @@ afterwards leaves run-state management inconsistent.
 
 ## Carried-in open questions
 
-* Tier 1 combination rule: reuse TSEBRA (which assumes AUGUSTUS output) or
-  follow upstream's Paludamentum? **Paludamentum did not exist when the design
-  was written.** It is a Nextflow pipeline from the Tiberius authors that runs
-  Tiberius with extrinsic evidence and combines the result with the ab initio
-  prediction — which is tier 1. Read its combination rule before writing ours.
+* ~~Tier 1 combination rule: reuse TSEBRA?~~ **Closed: TSEBRA is out.**
+  Upstream's merge is not a weighted rule set but a learned selector over 47
+  features, and the Paludamentum thread reproduced its published probabilities
+  exactly. Build toward that, not toward TSEBRA.
+  Stage 3's completion criterion follows from it: reproduce their values on
+  *Tilletiopsis washingtonensis*, which their fixtures use and which is already
+  the regression genome here (docs/evaluation.md).
 * compleasm on osx-arm64 (docs/platform_gaps.md).
 * Whether to adopt Paludamentum's protein-evidence path, which would bring
   DIAMOND (GPL-3) into the bundle as the first copyleft dependency. Permitted,

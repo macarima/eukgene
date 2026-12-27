@@ -18,6 +18,25 @@ def _read_test_set(path):
 SAMPLE_TABLE = _read_test_set(config["test_set"])
 SAMPLES = list(SAMPLE_TABLE)
 
+# Which gene finders this run produces output for. One is the ordinary case.
+PREDICTORS = list(config["predictors"]["active"])
+
+IMPLEMENTED_PREDICTORS = {"tiberius"}
+_unimplemented = set(PREDICTORS) - IMPLEMENTED_PREDICTORS
+if _unimplemented:
+    raise WorkflowError(
+        f"predictors.active names {sorted(_unimplemented)}, which are not "
+        f"implemented yet. Implemented: {sorted(IMPLEMENTED_PREDICTORS)}. "
+        f"The config and path structure carry the dimension already; see "
+        f"docs/predictors.md.")
+
+
+wildcard_constraints:
+    # Keeps {predictor} from swallowing path separators or matching a sample
+    # name, now that two wildcards share the predict/ path space.
+    predictor = "|".join(sorted(config["predictors"])) .replace("active|", ""),
+    sample = r"[A-Za-z0-9_]+",
+
 
 # --------------------------------------------------------------------------
 # Masking and model choice are COUPLED. This is the single most error-prone
@@ -138,24 +157,24 @@ def _reconcile_model(name):
     return name
 
 
-def providers(wildcards=None):
-    """ONNX Runtime execution providers to try, in order, CPU always last.
+def inference_backend(wildcards=None):
+    """The inference backend, with the GPU treated as optional.
 
-    The GPU is an optional accelerator across the supported hardware range
-    (high-end laptop up to gaming desktop). Nothing requires it, so this never
-    returns a GPU-only list: if CUDA is unavailable at runtime, ONNX Runtime
-    falls through to CPU and the run still completes, only slower.
+    Returns (backend, use_gpu). Tiberius is TensorFlow-only upstream, so
+    `backend` is "tensorflow"; "onnx" is reserved and not implemented
+    (docs/fork.md).
 
-    Unlike CoreML on macOS, the CUDA provider does implement LSTM/GRU/RNN, so
-    the recurrent backbone stays on the accelerator instead of forcing a graph
-    split. See docs/hardware.md.
+    use_gpu is a preference, never a requirement. The caller must fall back to
+    CPU if the GPU is absent or the CUDA runtime does not match: across the
+    supported hardware range (high-end laptop to gaming desktop) a GPU problem
+    has to mean a slower run, not a failed one.
     """
-    configured = list(config["hardware"]["providers"])
-    if config["hardware"]["gpu"] is False:
-        configured = [p for p in configured if p == "CPUExecutionProvider"]
-    if "CPUExecutionProvider" not in configured:
-        configured.append("CPUExecutionProvider")
-    return configured
+    backend = config["hardware"]["backend"]
+    if backend != "tensorflow":
+        raise WorkflowError(
+            f"hardware.backend '{backend}' is not implemented. Tiberius has no "
+            f"ONNX support upstream; see docs/fork.md.")
+    return backend, config["hardware"]["gpu"] is not False
 
 
 def active_rules():
@@ -179,7 +198,7 @@ def active_rules():
         rules.append("compleasm")
     if config["evaluate"]["omark"]:
         rules.append("omark")
-    if config["tiberius"]["model_cfg"] == "auto" and not RESOLVED_MODELS:
+    if config["predictors"]["tiberius"]["model_cfg"] == "auto" and not RESOLVED_MODELS:
         rules.append("clade_call")
     return rules
 
@@ -195,7 +214,7 @@ def validate_mask_model_pairing():
     """
     resolved = {}
     for sample in SAMPLES:
-        name = config["tiberius"]["model_cfg"]
+        name = config["predictors"]["tiberius"]["model_cfg"]
         if name == "auto":
             name = SAMPLE_TABLE[sample].get("model_cfg") or None
         if name is None:
@@ -220,9 +239,19 @@ def has_proteins(sample):
 
 
 def combine_inputs(wildcards):
-    """Tier 1 inputs. Evidence tracks appear only when evidence exists, so a
-    run without RNA-seq collapses to the ab initio prediction alone."""
-    out = {"prediction": WORK / wildcards.sample / "predict" / "tiberius.gff3"}
+    """Tier 1 inputs.
+
+    Evidence tracks appear only when evidence exists, so a run without RNA-seq
+    collapses to the ab initio prediction alone. `predictions` is a list, one
+    per active predictor, because the combiner is a selector over several
+    candidate structures rather than a merge of exactly two inputs.
+    """
+    out = {
+        "predictions": [
+            WORK / wildcards.sample / "predict" / p / "prediction.gff3"
+            for p in PREDICTORS
+        ]
+    }
     if has_rnaseq(wildcards.sample):
         out["transcripts"] = WORK / wildcards.sample / "rna" / "stringtie.gtf"
     if has_proteins(wildcards.sample):

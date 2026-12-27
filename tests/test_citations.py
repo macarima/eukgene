@@ -97,3 +97,30 @@ def test_registry_covers_every_bundled_tool(registry):
     aliases = {"stringtie": "stringtie2", "tiberius": "tiberius"}
     missing = {e for e in envs if aliases.get(e, e) not in cited}
     assert not missing, f"bundled tools with no citation entry: {sorted(missing)}"
+
+
+def test_predictor_specific_entries_are_gated(registry):
+    """Several predictors share the same rules — they differ by the {predictor}
+    wildcard, not by rule name — so rule membership alone would cite every
+    predictor on every run."""
+    ec = _load("emit_citations")
+    rules = ["predict_chunk", "predict_gather"]
+
+    tiberius_only = ec.used_tools(registry, rules, predictors=["tiberius"])
+    assert "tiberius" in tiberius_only
+    assert "vipsania" not in tiberius_only, "cited a predictor that did not run"
+
+    both = ec.used_tools(registry, rules, predictors=["tiberius", "vipsania"])
+    assert {"tiberius", "vipsania"} <= set(both)
+
+    # No predictor named at all: predictor-specific entries stay out.
+    assert "vipsania" not in ec.used_tools(registry, rules)
+
+
+def test_vipsania_entry_is_marked_unverified(registry):
+    """Its author list is not confirmed, so it must not render as verified.
+
+    This test is expected to be deleted once the preprint's author list is
+    fetched and the entry is corrected — not edited to match a guess.
+    """
+    assert registry["vipsania"]["verified"] is False

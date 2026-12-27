@@ -138,7 +138,8 @@ rule citations:
         bib = WORK / "report" / "citations.bib",
         txt = WORK / "report" / "citations.txt",
     params:
-        rules_run = lambda w: active_rules(),
+        rules_run  = lambda w: active_rules(),
+        predictors = lambda w: PREDICTORS,
     log:
         WORK / "report" / "citations.log",
     script:

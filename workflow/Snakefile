@@ -5,8 +5,10 @@ evaluation harness (gffcompare + compleasm + OMArk) before anything is built on
 top of it.
 
 Design constraints this file deliberately honours:
-  * {sample} is the only wildcard. Clade and evidence availability come from
-    config and input functions, never from the wildcard space.
+  * {sample} and {predictor} are the only wildcards. Clade and evidence
+    availability come from config and input functions, never from the wildcard
+    space. {predictor} earns its place because two predictors mean two outputs;
+    see docs/predictors.md.
   * Rules map 1:1 onto the modules in the design doc.
   * Snakemake owns all run state; the GUI reads it and never manages it.
 """

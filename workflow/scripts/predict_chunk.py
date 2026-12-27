@@ -4,13 +4,11 @@ Scaffolded in stage 1; implemented once the fork is pinned.
 
 Two things this must get right when written:
 
-1. `params.providers` is an ORDERED preference list ending in
-   CPUExecutionProvider. Pass it to onnxruntime.InferenceSession as-is and let
-   the runtime fall through. Never assert that the GPU provider was selected —
-   a missing or mismatched CUDA runtime has to degrade to a slower run, not a
-   failed one. Do log which provider actually got used
-   (`session.get_providers()[0]`), because a silent CPU fallback on a gaming
-   desktop looks like a performance bug otherwise.
+1. `params.backend` gives (backend, use_gpu). use_gpu is a PREFERENCE. A
+   missing GPU or a mismatched CUDA runtime must degrade to a slower CPU run,
+   never a failed one. Do log which device TensorFlow actually placed the model
+   on, because a silent CPU fallback on a gaming desktop otherwise looks like a
+   performance bug rather than a configuration one.
 
 2. Chunk boundaries. Genes crossing a boundary are stitched in predict_gather,
    so emit coordinates in genome space, not chunk space.
