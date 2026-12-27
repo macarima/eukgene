@@ -357,3 +357,39 @@ def test_cpu_path_disables_the_gpu_explicitly():
     on this machine that is exactly how the run would die."""
     text = (ROOT / "workflow" / "scripts" / "predict_chunk.py").read_text()
     assert 'CUDA_VISIBLE_DEVICES"] = "-1"' in text
+
+
+def test_a_chunk_is_exactly_one_group(tmp_path):
+    """MEASURED, and it reverses an earlier claim of mine.
+
+    Holding several groups in one process costs more than the largest of them. A
+    5.4 Mb largest group took 15.3 GiB in a whole-genome run against
+    11.0-12.3 GiB as its own chunk, and at a 2.6 Mb largest group the
+    whole-genome figure was still 15.3 GiB — level with 5.4 Mb, which no
+    largest-group model can produce. Memory is not fully released between groups.
+
+    So the group limit's job is to stay out of the way, and chunk_bases is the
+    memory lever: separate processes, each starting clean. An error message in
+    common.smk previously asserted the opposite.
+    """
+    pc = _load("predict_chunk.py")
+    fasta = tmp_path / "chunk.fa"
+    fasta.write_text(">a\n" + "ACGT" * 250_000 + "\n>b\n" + "ACGT" * 250_000 + "\n")
+
+    assert pc.total_bases(fasta) == 2_000_000
+    # Strictly greater than the chunk, so grouping can never split inside it.
+    assert pc.one_group_limit(fasta) > pc.total_bases(fasta)
+
+    cmd = pc.build_command(
+        "g.fa", "o.gff3", "fungi", group_size_limit=pc.one_group_limit(fasta))
+    assert int(cmd[cmd.index("--group_size_limit") + 1]) > 2_000_000
+
+
+def test_build_command_does_no_file_io(tmp_path):
+    """It must stay a pure command builder. It briefly read the FASTA to size the
+    group limit, which made it untestable with a path and would have failed on
+    any caller that had not staged the file yet."""
+    pc = _load("predict_chunk.py")
+    cmd = pc.build_command("/nonexistent/genome.fa", "/nonexistent/out.gff3", "fungi")
+    assert "--genome" in cmd
+    assert "--group_size_limit" not in cmd  # none passed, none invented

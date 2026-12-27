@@ -125,8 +125,21 @@ def check_group_memory(fasta_path, mem_mb, batch_size, seq_len):
         f"sequence is added, so a group can exceed it by one whole sequence. "
         f"Measured directly: dropping the limit sevenfold below a 7.44 Mb "
         f"sequence moved peak memory by 0.2 GiB.\n"
+        f"Lowering predictors.tiberius.chunk_bases will not help either, because "
+        f"this single sequence is already larger than any chunk could be — the "
+        f"splitter never cuts inside a sequence.\n"
         f"Lower predictors.tiberius.batch_size, raise the budget, or use a "
         f"machine with more memory.")
+
+
+def total_bases(fasta_path):
+    """Total sequence bases in a FASTA, by one pass."""
+    total = 0
+    with open(fasta_path, "rb") as handle:
+        for line in handle:
+            if not line.startswith(b">"):
+                total += len(line.strip())
+    return total
 
 
 def group_size_limit_for(mem_mb, batch_size=16):
@@ -146,6 +159,21 @@ def group_size_limit_for(mem_mb, batch_size=16):
         return None
     group_mb = _memmodel.affordable_group_mb(batch_size, int(mem_mb))
     return max(MIN_GROUP_BASES, int(group_mb * 1_000_000))
+
+
+def one_group_limit(fasta_path):
+    """A limit at least the chunk's own size, so the chunk is exactly one group.
+
+    MEASURED: holding several groups in one process costs more than the largest
+    of them. A 5.4 Mb largest group took 15.3 GiB in a whole-genome run against
+    11.0-12.3 GiB as its own chunk, and at 2.6 Mb the whole-genome figure was
+    still 15.3 GiB — level with 5.4 Mb, which no largest-group model produces.
+    Memory is not fully released between groups.
+
+    So memory is controlled by chunk size, with each chunk a separate process
+    starting clean, and the group limit's job is only to stay out of the way.
+    """
+    return max(MIN_GROUP_BASES, total_bases(fasta_path) + 1)
 
 
 def resolve_entrypoint(tiberius_home=None, python=None):
@@ -186,7 +214,7 @@ def resolve_entrypoint(tiberius_home=None, python=None):
 def build_command(
     genome, out_gff3, model_cfg, *, seq_len=None, batch_size=None,
     softmasking=True, mem_mb=None, threads=None,
-    entrypoint=None,
+    entrypoint=None, group_size_limit=None,
 ):
     """Assemble the Tiberius invocation. Pure, so it can be tested.
 
@@ -213,7 +241,9 @@ def build_command(
     if not softmasking:
         cmd.append("--no_softmasking")
 
-    limit = group_size_limit_for(mem_mb, batch_size or 16)
+    # Passed in, not computed here: deriving it needs to read the FASTA, and a
+    # command builder that touches the filesystem cannot be tested with a path.
+    limit = group_size_limit
     if limit:
         cmd += ["--group_size_limit", str(limit)]
 
@@ -305,6 +335,7 @@ def main(snakemake):
         softmasking=snakemake.params.softmasking,
         mem_mb=snakemake.resources.get("mem_mb"),
         entrypoint=entrypoint,
+        group_size_limit=one_group_limit(snakemake.input.fasta),
     )
     id_prefix = f"{snakemake.wildcards.sample}_c{snakemake.wildcards.chunk}_"
 

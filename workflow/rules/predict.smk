@@ -22,7 +22,7 @@ checkpoint split_genome:
         # cheap to redo and progress moves visibly, large enough that per-call
         # model load does not dominate: Tiberius reloads weights every
         # invocation, so very small chunks pay that over and over.
-        chunk_bases = config["predictors"]["tiberius"].get("chunk_bases", 20_000_000),
+        chunk_bases = lambda w: resolve_chunk_bases(),
         # Matches upstream's --min_genome_seqlen default. Sequences below it are
         # dropped by Tiberius anyway; dropping them here keeps the chunk count
         # and the progress bar honest.

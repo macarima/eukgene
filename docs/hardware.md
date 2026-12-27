@@ -609,3 +609,37 @@ can buy, and **the laptop profile's viability turns entirely on that split**.
 Measured 5 Mb chunks took 11.0–13.1 GiB at batch 16, which already fills a 14 GB
 budget. One run at a second batch size would settle it. Until then the laptop
 profile should not be presented as supported on the strength of this model.
+
+## Two regimes, and chunk_bases is the lever after all
+
+Two more Tilletiopsis runs, plus the earlier three, against the chicken series:
+
+| largest group | one group per process | several groups per process |
+|---|---|---|
+| 2.6 Mb | — | 15.3 GiB |
+| 5.4 Mb | 11.0–12.3 GiB | 15.3 GiB |
+| 20.0–20.6 Mb | 20.3 GiB | 19.0–20.9 GiB |
+
+At a 2.6 Mb largest group the several-group figure is level with 5.4 Mb, which no
+largest-group model can produce. Memory is not fully released between groups in
+one process, so the **number** of groups matters and not only the largest.
+
+**This reverses a claim I put in an error message.** `common.smk` told users that
+lowering `chunk_bases` could not help because memory was bounded by the group
+limit. The opposite holds: each chunk is a separate process starting clean, so
+`chunk_bases` is the effective memory control and `--group_size_limit` within one
+process is not. The message is corrected, `chunk_bases` defaults to `auto` and is
+sized from the budget, and each chunk is given a group limit at least its own size
+so it is exactly one group.
+
+Refitted on single-group-per-process runs only, which is what the pipeline now
+produces: `MB = 4926 + 3292 * sqrt(group_mb)`, residuals −1.4 … +1.1 GiB over
+5.2–196.5 Mb.
+
+**Species-independent as far as measured:** chicken chr10 at 205 windows took
+20.3 GiB; Tilletiopsis at 200–206 windows took 19.0–20.9 GiB.
+
+**Noise floor.** Single measurements, no repeats. Two runs 3% apart in size (200
+and 206 windows) differ by 1.9 GiB, so the ±1.4 GiB residual band is already
+inside single-measurement noise. The fit should not be read as better than the
+data supports.

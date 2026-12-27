@@ -527,6 +527,27 @@ def group_limit_mb(batch_size, budget):
         batch_size, budget, worst_case_seq_len())
 
 
+def resolve_chunk_bases():
+    """Bases per chunk: explicit config, else what the budget affords.
+
+    This is the memory lever, which took three measurements to establish. Each
+    chunk runs in its own process and is given a group limit at least its own
+    size, so a chunk is exactly one group and starts from a clean process.
+    Holding several groups in one process costs more than the largest of them —
+    5.4 Mb largest group cost 15.3 GiB in a whole-genome run against
+    11.0-12.3 GiB as its own chunk.
+    """
+    configured = config["predictors"]["tiberius"].get("chunk_bases")
+    if configured and configured != "auto":
+        return int(configured)
+    budget = memory_budget_mb()
+    if budget is None:
+        return 20_000_000
+    batch = config["predictors"]["tiberius"].get("batch_size") or 1
+    affordable = _memmodel.affordable_group_mb(batch, budget, worst_case_seq_len())
+    return max(int(MIN_GROUP_MB * 1_000_000), int(affordable * 1_000_000))
+
+
 def effective_group_mb(batch_size, budget):
     """Mb of padded sequence one group actually holds.
 
@@ -568,8 +589,7 @@ def chunk_mem_mb(batch_size=None):
     """
     budget = memory_budget_mb()
     if budget is None:
-        chunk_bases = config["predictors"]["tiberius"].get("chunk_bases", 20_000_000)
-        return (chunk_bases / 1_000_000.0) * MB_PER_CHUNK_MB
+        return _memmodel.group_cost_mb(resolve_chunk_bases() / 1_000_000.0)
     if batch_size is None:
         batch_size = config["predictors"]["tiberius"].get("batch_size") or 1
     return _memmodel.group_cost_mb(effective_group_mb(batch_size, budget))
@@ -589,7 +609,7 @@ def predicted_peak_mb(batch_size):
     """
     budget = memory_budget_mb()
     group = (effective_group_mb(batch_size, budget) if budget is not None
-             else config["predictors"]["tiberius"].get("chunk_bases", 20_000_000) / 1e6)
+             else resolve_chunk_bases() / 1e6)
     return _memmodel.peak_mb(batch_size, group, worst_case_seq_len())
 
 
@@ -648,10 +668,10 @@ def resolve_batch_size():
             f"the memory budget ({budget} MB) cannot hold even batch_size=1 "
             f"alongside the smallest useful group ({MIN_GROUP_MB} Mb), which needs "
             f"about {predicted_peak_mb(1)} MB. Lowering "
-            f"predictors.tiberius.chunk_bases will NOT help here: the chunk is a "
-            f"unit of scheduling, and memory is bounded by the group limit, which "
-            f"is already sized from this budget. Raise the budget or use a larger "
-            f"machine.")
+            f"Lowering predictors.tiberius.chunk_bases is the lever that does "
+            f"work here — each chunk is its own process and its own group — but "
+            f"it is already sized from this budget, so the budget itself is the "
+            f"constraint. Raise it or use a larger machine.")
 
     candidate = fitting
 

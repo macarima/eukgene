@@ -228,10 +228,10 @@ def test_a_budget_too_small_for_any_batch_says_so_without_false_advice():
         cwd=root, capture_output=True, text=True, timeout=300)
     combined = result.stdout + result.stderr
     assert result.returncode != 0
-    assert "Raise the budget" in combined
-    assert "will NOT help" in combined, (
-        "the error must say that chunk_bases is not the lever, since the "
-        "previous message sent users to a knob that cannot move the number")
+    assert "Raise it or use a larger machine" in combined
+    assert "chunk_bases is the lever that does work" in combined, (
+        "chunk_bases IS the memory lever -- each chunk is its own process and "
+        "its own group. An earlier message said the opposite.")
 
 
 @pytest.mark.skipif(_snakemake_binary() is None, reason="snakemake not installed")
@@ -347,7 +347,7 @@ def test_memory_model_is_fitted_to_the_measured_series():
     slope overpredicted chr1 by 11.9 GiB (61.7 against 49.8 measured).
     """
     model = (SCRIPTS / "_memmodel.py").read_text()
-    assert "SQRT_COEF_MB = 3272" in model
+    assert "SQRT_COEF_MB = 3292" in model
     # The shape matters more than the coefficient: two linear fits in a row
     # missed that the relationship is concave (0.52 GiB/Mb at the low end,
     # 0.137 at the top), and a straight line cannot hold across that.
@@ -355,6 +355,9 @@ def test_memory_model_is_fitted_to_the_measured_series():
     assert "strongly CONCAVE" in model
     # Eleven points, 5.2 to 196.5 Mb, residuals within 1.3 GiB.
     assert "residuals  -1.3 .. +1.3 GiB" in model
+    # And the two regimes, without which a largest-group model looks complete.
+    assert "TWO REGIMES" in model
+    assert "NOISE FLOOR" in model
 
     # The saturation that made the first wrong model look right must stay
     # recorded, or someone reading 89 Mb and 142 Mb as equal re-derives "flat".
@@ -382,7 +385,7 @@ def test_the_sequence_charge_and_the_batch_charge_share_one_budget():
     """
     common = (RULES / "common.smk").read_text()
     assert "def chunk_mem_mb(batch_size=None)" in common
-    assert "MB_PER_BATCH_UNIT" in common and "MB_PER_CHUNK_MB" in common
+    assert "MB_PER_BATCH_UNIT" in common
 
     # The coupling, stated as arithmetic: a bigger batch must leave a smaller
     # group, and the total must not grow.

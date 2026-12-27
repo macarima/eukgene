@@ -35,6 +35,33 @@ range of group sizes to within 1.3 GiB, not because anything is known about why
 memory should grow with the square root of grouped bases. Treat extrapolation
 beyond 196 Mb as a guess: it predicts 55.5 GiB at 250 Mb and 68.9 GiB at 400 Mb.
 
+TWO REGIMES, and this model describes only one of them. Every point above holds
+ONE group in one process. Whole-genome CLI runs that hold SEVERAL groups in one
+process cost more at the same largest-group size:
+
+    largest group   one group per process   several groups per process
+          5.4 Mb          11.0 - 12.3 GiB               15.3 GiB
+          2.6 Mb                       -                15.3 GiB
+         20.0 Mb                  20.3 GiB         19.0 - 20.9 GiB
+
+At 2.6 Mb the several-group figure is level with the 5.4 Mb one, which a
+largest-group model cannot produce. Memory is evidently not fully released
+between groups, so the NUMBER of groups matters and not only the largest.
+
+The consequence is a design decision, not a caveat: each chunk is given a group
+limit at least its own size, so a chunk is always one group, and memory is
+controlled by `chunk_bases` — separate processes, each starting clean — rather
+than by `--group_size_limit` within one process. An earlier error message in
+common.smk asserted the opposite, that chunk_bases could not help because memory
+was bounded by the group limit. That was wrong and is corrected.
+
+Species-independent, as far as measured: chicken chr10 at 205 windows took
+20.3 GiB and Tilletiopsis at 200-206 windows took 19.0-20.9 GiB.
+
+NOISE FLOOR: single measurements, no repeats. Two runs 3% apart in size (200 and
+206 windows) differ by 1.9 GiB. A residual band of ±1.4 GiB is therefore already
+inside the noise, and the fit should not be read as better than the data.
+
 UNSEPARATED, and it matters: every one of the eleven runs used batch_size 16. The
 constant term and the per-batch term are therefore not distinguished by any
 measurement, and the split below is an ASSUMPTION. Its consequence is direct —
@@ -45,13 +72,14 @@ as supported on the strength of this model.
 """
 import math
 
-# Fitted: MB = 5138 + 3272 * sqrt(group_mb), at batch_size 16, seq_len 100080.
-SQRT_COEF_MB = 3272
+# Fitted: MB = 4926 + 3292 * sqrt(group_mb), at batch_size 16, seq_len 100080,
+# over runs holding ONE group per process. See TWO REGIMES below.
+SQRT_COEF_MB = 3292
 
-# The 5138 MB constant, split between a floor and a per-batch cost. See the
-# docstring: this split is assumed, not measured. 1500 + 16 * 227 = 5132.
-BASE_MB = 1500
-MB_PER_BATCH_UNIT = 227
+# The 4926 MB constant, split between a floor and a per-batch cost. See the
+# docstring: this split is assumed, not measured. 1400 + 16 * 220 = 4920.
+BASE_MB = 1400
+MB_PER_BATCH_UNIT = 220
 
 # Reserve for the measured residual spread (-1.3 to +1.3 GiB) plus room for the
 # fact that every figure above is a single measurement.
