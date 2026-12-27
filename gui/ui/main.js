@@ -30,7 +30,7 @@ function translate() {
   const model = $("model").value;
   $("model").replaceChildren(new Option(t("choose"), ""), ...MODELS.map((m) => new Option(t(m), m)));
   $("model").value = model;
-  $("setup-memory").textContent = t("setup_memory", number(info.memory_mb / 1000));
+  $("setup-memory").textContent = t("setup_memory", number(info.memory_mb / 1024));
   if (busy === "install") $("setup-now").textContent = t("installing");
   drawReads();
   drawProgress();
@@ -84,7 +84,7 @@ async function scan() {
     // A 20 Mb sequence was measured to fit in 16 GB. Beyond that this is a guess: 100 Mb per 64 GB.
     if (s.longest / 1e6 > Math.max(20, info.memory_mb / 640)) {
       box.className = "hint warn";
-      box.textContent += " " + t("genome_long", number(info.memory_mb / 1000));
+      box.textContent += " " + t("genome_long", number(info.memory_mb / 1024));
     }
   } catch (e) {
     if (mine !== scans) return;

@@ -98,6 +98,14 @@ patch_gclib() {
   # Every error would open a message box and wait for a click, forever in a
   # background run. The message still goes to stderr.
   sed -i -E '/^ *(OutputDebugString|MessageBox)\(/d' GBase.cpp
+  # The size of a symlink is 0 this way, and the genome can be one. Opening the
+  # file follows the link.
+  sed -i -E '/^int64 fileSize\(/,/^}/{
+    s/^ *WIN32_FILE_ATTRIBUTE_DATA fad;/    HANDLE h = CreateFileA(fpath, 0, 7, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);/
+    s/^ *if \(!GetFileAttributesEx.*/    if (h == INVALID_HANDLE_VALUE)/
+    s/^ *size.HighPart = .*/    if (!GetFileSizeEx(h, \&size)) size.QuadPart = -1;/
+    s/^ *size.LowPart = .*/    CloseHandle(h);/
+  }' GBase.cpp
   # Look for "/" everywhere: half the code does already, and Windows accepts it.
   sed -i "s/^  #define CHPATHSEP .*/  #define CHPATHSEP '\/'/" GBase.h
   sed -i -E 's/\blong offset\b/int64_t offset/; s/\(long\)reclist/(long long)reclist/; s/%ld/%lld/g' GFastaIndex.cpp)

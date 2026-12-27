@@ -56,7 +56,7 @@ fn engine_stamp(app: &AppHandle) -> Answer<String> {
 fn memory_mb() -> u64 {
     let mut system = sysinfo::System::new();
     system.refresh_memory();
-    system.total_memory() / 1_000_000
+    system.total_memory() / (1 << 20)
 }
 
 fn cores() -> usize {

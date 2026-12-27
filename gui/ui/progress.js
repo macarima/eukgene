@@ -2,7 +2,7 @@
 const STEP_OF = {
   import_genome: "import", split_genome: "predict", predict_chunk: "predict", predict_gather: "predict",
   rna_trim_pe: "trim", rna_trim_se: "trim", rna_align: "align", rna_assemble: "assemble",
-  combine: "combine", extract_proteins: "export", record_versions: "export", citations: "export", export_results: "export",
+  combine: "combine", extract_proteins: "export", export_results: "export",
 };
 // The rule that ends each step.
 const LAST = { import_genome: "import", rna_align: "align", rna_assemble: "assemble", predict_gather: "predict", combine: "combine", export_results: "export" };
