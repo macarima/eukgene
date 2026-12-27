@@ -208,18 +208,29 @@ def test_the_warning_reports_both_memory_terms():
 
 
 @pytest.mark.skipif(_snakemake_binary() is None, reason="snakemake not installed")
-def test_a_budget_too_small_for_one_chunk_blames_the_chunk():
-    """6 GB cannot hold a 20 Mb chunk at any batch size. The honest advice is to
-    lower chunk_bases, which costs only time, not to buy a bigger machine."""
+def test_a_budget_too_small_for_any_batch_says_so_without_false_advice():
+    """4 GB cannot hold batch 1 beside the smallest useful group.
+
+    This test used to assert the opposite advice — that lowering chunk_bases
+    would rescue a 6 GB budget. That was wrong, and the error message said it for
+    several commits. The chunk is a unit of scheduling; what bounds inference
+    memory is Tiberius's group limit, which is now sized from the budget. So
+    6 GB does run (batch 1, a ~7 Mb group), and below about 5.5 GB nothing
+    helps but a bigger budget. Telling a user to shrink chunk_bases there sends
+    them to re-run with a knob that cannot move the number.
+    """
     import subprocess
     root = Path(__file__).resolve().parents[1]
     result = subprocess.run(
         [_snakemake_binary(), "-n", "-s", "workflow/Snakefile", "-d", ".",
-         "--profile", "config/profiles/laptop", "--resources", "mem_mb=6000"],
+         "--profile", "config/profiles/laptop", "--resources", "mem_mb=4000"],
         cwd=root, capture_output=True, text=True, timeout=300)
     combined = result.stdout + result.stderr
     assert result.returncode != 0
-    assert "chunk_bases" in combined
+    assert "Raise the budget" in combined
+    assert "will NOT help" in combined, (
+        "the error must say that chunk_bases is not the lever, since the "
+        "previous message sent users to a knob that cannot move the number")
 
 
 @pytest.mark.skipif(_snakemake_binary() is None, reason="snakemake not installed")
@@ -299,11 +310,32 @@ def test_memory_model_is_fitted_to_the_measured_series():
     assert "only one batch_size has been measured" in common
 
 
-def test_chunk_cost_is_separate_from_batch_cost():
-    """They answer to different dials: batch_size cannot reduce the per-chunk
-    charge, only a smaller chunk can. Collapsing them hides that."""
+def test_the_sequence_charge_and_the_batch_charge_share_one_budget():
+    """The two terms are still separate — they have different slopes — but they
+    are not independent, and this test used to assert that they were.
+
+    Its old docstring read "batch_size cannot reduce the per-chunk charge, only a
+    smaller chunk can". That is false twice over. The chunk never set the charge
+    (Tiberius's group limit does), and the two now come out of one budget, so a
+    larger batch directly shrinks the group that fits beside it. Asserting
+    independence is how the wrapper came to hand out a 440 Mb group on a 44 GB
+    budget without any test objecting.
+    """
     common = (RULES / "common.smk").read_text()
-    assert "def chunk_mem_mb()" in common
+    assert "def chunk_mem_mb(batch_size=None)" in common
+    assert "MB_PER_BATCH_UNIT" in common and "MB_PER_CHUNK_MB" in common
+
+    # The coupling, stated as arithmetic: a bigger batch must leave a smaller
+    # group, and the total must not grow.
+    B, S, MARGIN = 1098, 218, 2800
+    budget = 44000
+
+    def group_mb(batch):
+        return (budget * 0.9 - batch * B - MARGIN) / S
+
+    assert group_mb(16) < group_mb(8) < group_mb(4)
+    for batch in (4, 8, 16):
+        assert batch * B + group_mb(batch) * S + MARGIN == pytest.approx(budget * 0.9)
 
 
 def test_one_definition_of_predicted_peak():
@@ -313,8 +345,13 @@ def test_one_definition_of_predicted_peak():
     common = (RULES / "common.smk").read_text()
     assert "def predicted_peak_mb(" in common
     assert 'MEM_MODEL["predict_chunk"]["base_mb"] = predicted_peak_mb(BATCH_SIZE)' in common
-    assert "if predicted_peak_mb(configured) <= budget:" in common
-    assert "while predicted_peak_mb(probe) <= budget:" in common
+    # The search and the declaration must agree, so both go through the same
+    # pair: usable() asks group_limit_mb, and predicted_peak_mb asks
+    # chunk_mem_mb, which asks group_limit_mb with the SAME batch size.
+    assert "def group_limit_mb(batch_size, budget):" in common
+    assert "return group_limit_mb(batch, budget) >= MIN_GROUP_MB" in common
+    assert "chunk_mem_mb(batch_size)" in common
+    assert "while usable(probe):" in common
 
 
 @pytest.mark.skipif(_snakemake_binary() is None, reason="snakemake not installed")

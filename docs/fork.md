@@ -100,7 +100,15 @@ wrong:
    That argument is read off the upstream source, not measured. Until it is
    measured, chunking is the first thing to suspect if the reproduction comes up
    short in a way the version gap does not explain.
-2. **That the baseline was reproduced unchunked.** The published numbers come
+2. **That one sequence longer than the group limit still fits in memory.** Our
+   splitter never cuts inside a sequence, so a vertebrate chromosome becomes one
+   oversized chunk. The measured series says Tiberius's `--group_size_limit`,
+   not sequence length, bounds the peak — which makes that safe — but every
+   genome measured so far has short sequences, so the case is inferred. See
+   docs/hardware.md. Run one genome with a chromosome longer than the group
+   limit before the vertebrate test set.
+
+3. **That the baseline was reproduced unchunked.** The published numbers come
    from whole-genome runs. Run the gate that way first, so a shortfall cannot be
    blamed on two things at once.
 3. **Argument surface.** `--model_cfg`, `--out`, `--seq_len`, `--batch_size`,

@@ -323,29 +323,87 @@ MB_PER_CHUNK_MB = 218      # slope, per Mb of sequence held in one group
 # batch_size is what would confirm that split.
 
 
-def chunk_mem_mb():
-    """The size-dependent part of inference memory, per chunk.
+# Smallest group worth forming. Below a few Mb the per-group overhead (model
+# already resident, but setup and teardown per group) starts to dominate.
+MIN_GROUP_MB = 5
 
-    Separate from the batch term because the two respond to different dials:
-    batch_size cannot reduce this, only a smaller chunk can.
+# Reserve for the measured residual spread (-1.8 to +2.8 GiB).
+MEM_MARGIN_MB = 2800
+
+
+def memory_budget_mb():
+    """The declared budget, or None when no profile declares one."""
+    resources = workflow.resource_settings.resources
+    if "mem_mb" not in resources:
+        return None
+    raw = resources["mem_mb"]
+    budget = getattr(raw, "value", raw)
+    return budget if isinstance(budget, (int, float)) and budget > 0 else None
+
+
+def group_limit_mb(batch_size, budget):
+    """Mb of sequence Tiberius may hold in one group, for this budget.
+
+    THIS, not the chunk size, is what bounds inference memory — and getting it
+    wrong is how a run dies on a vertebrate.
+
+    The measured series says so. Edaphochlamys is 142 Mb and ran under
+    upstream's default 100 Mb group limit. Predicting from genome size gives
+    47.4 GiB; predicting from the group limit gives 38.4 GiB; the measurement is
+    35.9 GiB. The group limit explains it and genome size overpredicts by 9 GiB.
+
+    The consequence matters more than the fit. A chunk holding one 250 Mb
+    chromosome does NOT need 250 Mb worth of memory, because Tiberius cuts the
+    sequence into seq_len windows and groups those. So our rule "a sequence
+    longer than the chunk target gets a chunk to itself" is safe for memory —
+    but only while this limit is set from the budget.
+
+    It was not. The previous formula was `mem_mb * 10000`, invented without
+    basis, which on a 44 GB budget permits a 440 Mb group and a predicted peak of
+    110 GiB. Nothing caught it because every stage 1 genome is fungal or algal
+    with short contigs, so the group limit never bound anything.
+
+    INFERRED, NOT YET MEASURED: that grouping bounds memory even when a SINGLE
+    sequence exceeds the limit. The 142 Mb saturation is consistent with it but
+    that genome's sequences are all short. A genome with one chromosome longer
+    than the group limit has not been run. This must be measured before the
+    vertebrate test set, whose chromosomes are 100-250 Mb.
     """
-    chunk_bases = config["predictors"]["tiberius"].get("chunk_bases", 20_000_000)
-    return (chunk_bases / 1_000_000.0) * MB_PER_CHUNK_MB
+    available = budget * 0.9 - batch_size * MB_PER_BATCH_UNIT - MEM_MARGIN_MB
+    return available / MB_PER_CHUNK_MB
+
+
+def chunk_mem_mb(batch_size=None):
+    """Size-dependent inference memory, from the group limit the budget affords.
+
+    Takes the batch size because the two share one budget: a figure computed for
+    the configured batch would not describe a run that reduced it.
+
+    Falls back to the chunk target when no budget is declared, so a developer
+    without a profile still gets a figure rather than a crash.
+    """
+    budget = memory_budget_mb()
+    if budget is None:
+        chunk_bases = config["predictors"]["tiberius"].get("chunk_bases", 20_000_000)
+        return (chunk_bases / 1_000_000.0) * MB_PER_CHUNK_MB
+    if batch_size is None:
+        batch_size = config["predictors"]["tiberius"].get("batch_size") or 1
+    return max(MIN_GROUP_MB, group_limit_mb(batch_size, budget)) * MB_PER_CHUNK_MB
 
 
 def predicted_peak_mb(batch_size):
-    """Predicted peak for one inference job, in MB. ONE definition, used both to
-    choose the batch size and to declare the rule's memory.
+    """Predicted host-memory peak for one inference job, in MB.
 
-    They were briefly two expressions, and they disagreed: the search approved a
-    batch size using one margin while the rule declared its memory with another,
-    so a 12 GB budget picked batch 4 and then refused its own choice. Any change
-    to the margin has to happen here or the same split comes back.
+    ONE definition, used both to choose the batch size and to declare the rule's
+    memory. They were briefly two expressions with different margins, and a 12 GB
+    budget chose batch 4 and then refused its own choice.
 
-    The margin covers the measured residual spread (-1.8 to +2.8 GiB), which
-    tracks sequence structure rather than size.
+    Where a budget is declared this lands at 90% of it by construction, because
+    the group limit is sized from what the batch term leaves. It exceeds the
+    budget only when the MIN_GROUP_MB floor binds, which is exactly the case that
+    should be refused.
     """
-    return int((batch_size * MB_PER_BATCH_UNIT + chunk_mem_mb()) * 1.1 + 2800)
+    return int(batch_size * MB_PER_BATCH_UNIT + chunk_mem_mb(batch_size) + MEM_MARGIN_MB)
 
 
 def resolve_batch_size():
@@ -377,14 +435,18 @@ def resolve_batch_size():
     if not isinstance(budget, (int, float)) or budget <= 0:
         return configured
 
-    if predicted_peak_mb(configured) <= budget:
+    # A batch size is only usable if it leaves room for a group worth forming.
+    # Both come out of the same budget, so a batch that consumes it all would
+    # starve the group and the run would thrash on tiny groups instead.
+    def usable(batch):
+        return group_limit_mb(batch, budget) >= MIN_GROUP_MB
+
+    if usable(configured):
         return configured
 
-    # Largest power of two that fits. Powers of two only: other batch shapes buy
-    # nothing and make the measured series harder to compare.
     candidate = 0
     probe = 1
-    while predicted_peak_mb(probe) <= budget:
+    while usable(probe):
         candidate = probe
         probe *= 2
     fitting = candidate
@@ -392,11 +454,13 @@ def resolve_batch_size():
     # and make the measured series harder to compare.
     if fitting < 1:
         raise WorkflowError(
-            f"the memory budget ({budget} MB) cannot hold even batch_size=1. "
-            f"One chunk of {config['predictors']['tiberius'].get('chunk_bases', 20_000_000)/1e6:.0f} Mb "
-            f"costs about {chunk_mem_mb():.0f} MB on its own, before any batch. "
-            f"Lower predictors.tiberius.chunk_bases, raise the budget, or use a "
-            f"larger machine.")
+            f"the memory budget ({budget} MB) cannot hold even batch_size=1 "
+            f"alongside the smallest useful group ({MIN_GROUP_MB} Mb), which needs "
+            f"about {predicted_peak_mb(1)} MB. Lowering "
+            f"predictors.tiberius.chunk_bases will NOT help here: the chunk is a "
+            f"unit of scheduling, and memory is bounded by the group limit, which "
+            f"is already sized from this budget. Raise the budget or use a larger "
+            f"machine.")
 
     candidate = fitting
 

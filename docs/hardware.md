@@ -355,3 +355,44 @@ vertebrate genomes later. If it climbs, `per_gb_mb` for `predict_chunk` is not
 zero and every profile's budget needs revisiting before anything larger is
 attempted. Either outcome is worth the run; this is the measurement that decides
 whether a 3 Gb genome is tractable on a desktop at all.
+
+## The group limit, not the chunk, is what bounds inference memory
+
+Corrects the section above, which attributes flat memory to fixed-length chunks.
+The attribution was wrong and the formula built on it was dangerous.
+
+Our splitter never cuts inside a sequence, so a chromosome longer than the chunk
+target becomes one oversized chunk. On a vertebrate that is 100–250 Mb in a
+single chunk, and "flat in assembly size" would not have survived it.
+
+What the measured series actually says:
+
+| predicted from | Edaphochlamys (142 Mb, group limit 100 Mb, batch 16) |
+|---|---|
+| genome size (142 Mb) | 47.4 GiB |
+| group limit (100 Mb) | 38.4 GiB |
+| **measured** | **35.9 GiB** |
+
+The group limit explains it; genome size overpredicts by 9 GiB. Tiberius cuts a
+sequence into `seq_len` windows and groups those, so sequence length does not
+reach the peak — `--group_size_limit` does. A 250 Mb chromosome therefore does
+*not* need 250 Mb worth of memory, and the splitter's rule is safe.
+
+It is safe **only while that limit is set from the budget**, and it was not. The
+wrapper computed `mem_mb * 10000`, a formula with no basis behind it:
+
+| budget | old group limit | predicted peak |
+|---|---|---|
+| 14 GB | 140 Mb | 47.0 GiB |
+| 28 GB | 280 Mb | 76.8 GiB |
+| 44 GB | 440 Mb | 110.8 GiB |
+
+Nothing caught it because every stage 1 genome is fungal or algal with short
+contigs, so the limit never bound anything. It would have bound something on the
+first vertebrate. It is now derived from the budget, and the batch size and the
+group limit are chosen together because they come out of the same budget.
+
+**Still inferred, not measured:** that grouping bounds memory when a *single*
+sequence exceeds the limit. Edaphochlamys is consistent with it but its own
+sequences are all short, so the case has never been run. This must be measured
+before the vertebrate test set.

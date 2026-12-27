@@ -127,7 +127,20 @@ def test_group_size_limit_tracks_the_memory_budget():
     assert large > small
     assert pc.group_size_limit_for(None) is None
     # A tiny budget must not produce a limit too small to group anything.
-    assert pc.group_size_limit_for(1) >= 10_000_000
+    assert pc.group_size_limit_for(1) >= pc.MIN_GROUP_BASES
+
+    # The property that matters, and the one the old formula (mem_mb * 10000)
+    # violated by a factor of three and a half: the limit the wrapper hands
+    # Tiberius must describe a run that fits in the budget it was derived from.
+    for budget in (8000, 14000, 28000, 44000, 56000):
+        for batch in (1, 4, 8, 16):
+            group_mb = pc.group_size_limit_for(budget, batch) / 1e6
+            peak = batch * pc.MB_PER_BATCH_UNIT + group_mb * pc.MB_PER_GROUP_MB
+            if group_mb * 1e6 == pc.MIN_GROUP_BASES:
+                continue  # floor bound; common.smk refuses this case up front
+            assert peak <= budget, (
+                f"budget {budget} batch {batch} -> group {group_mb:.0f} Mb "
+                f"predicts {peak:.0f} MB")
 
 
 def test_each_chunk_gets_a_distinct_id_prefix():

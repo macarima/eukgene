@@ -51,18 +51,30 @@ def check_seq_len(seq_len):
     return seq_len
 
 
-def group_size_limit_for(mem_mb):
-    """Translate the rule's memory budget into Tiberius's CPU memory knob.
+# Fitted from nine measured genomes; see MEM_MODEL in common.smk.
+MB_PER_BATCH_UNIT = 1098
+MB_PER_GROUP_MB = 218
+MEM_MARGIN_MB = 2800
+MIN_GROUP_BASES = 5_000_000
 
-    Upstream's default is 100 Mb of grouped sequence, chosen for machines with
-    more headroom than a laptop. Scaling it with the budget is a guess at the
-    right shape — it is linear because nothing upstream says otherwise — and the
-    benchmark output is what will correct it. Floored so a tiny budget cannot
-    produce a limit so small that nothing can be grouped.
+
+def group_size_limit_for(mem_mb, batch_size=16):
+    """Bases Tiberius may group at once, so that peak memory fits mem_mb.
+
+    This is the knob that actually bounds inference memory — upstream's own help
+    says "reducing this value will reduce CPU memory usage" — and it is what
+    keeps a 250 Mb chromosome from needing 250 Mb worth of memory.
+
+    The previous formula here was `mem_mb * 10000`, which I invented with no
+    basis. On a 44 GB budget it permits a 440 Mb group, whose predicted peak is
+    110 GiB. It went unnoticed because every stage 1 genome is fungal or algal
+    with short contigs, so the limit never bound anything. It would have bound
+    something on the first vertebrate.
     """
     if not mem_mb:
         return None
-    return max(10_000_000, int(mem_mb) * 10_000)
+    available = int(mem_mb) * 0.9 - batch_size * MB_PER_BATCH_UNIT - MEM_MARGIN_MB
+    return max(MIN_GROUP_BASES, int(available / MB_PER_GROUP_MB * 1_000_000))
 
 
 def resolve_entrypoint(tiberius_home=None, python=None):
@@ -130,7 +142,7 @@ def build_command(
     if not softmasking:
         cmd.append("--no_softmasking")
 
-    limit = group_size_limit_for(mem_mb)
+    limit = group_size_limit_for(mem_mb, batch_size or 16)
     if limit:
         cmd += ["--group_size_limit", str(limit)]
 
