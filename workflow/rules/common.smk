@@ -416,6 +416,17 @@ MEM_MODEL = {
 
 
 
+def memory_estimates_are_advisory():
+    """True when a predicted overrun warns instead of stopping the run.
+
+    The estimate is worth computing and worth showing. It is not worth refusing a
+    run over: the noise floor is 1.9 GiB, nothing is measured twice, and the
+    fixed/per-batch split is assumed. A guard that stops work on a number that
+    loose costs more than it saves.
+    """
+    return str(config["hardware"].get("memory_check", "warn")).lower() != "refuse"
+
+
 def memory_budget_mb():
     """The declared budget, or None when no profile declares one."""
     resources = workflow.resource_settings.resources
@@ -663,6 +674,14 @@ def resolve_batch_size():
     fitting = candidate
     # Powers of two only: batch shapes that are not powers of two buy nothing
     # and make the measured series harder to compare.
+    if fitting < 1 and memory_estimates_are_advisory():
+        _warn_once(
+            "batch-floor",
+            f"the memory budget ({budget} MB) is predicted to be too small for "
+            f"batch_size=1 with a {MIN_GROUP_MB} Mb group. Proceeding at "
+            f"batch_size=1 anyway, because this is an estimate: lower "
+            f"predictors.tiberius.chunk_bases if a job is killed.")
+        return 1
     if fitting < 1:
         raise WorkflowError(
             f"the memory budget ({budget} MB) cannot hold even batch_size=1 "
@@ -773,7 +792,17 @@ def preflight_memory():
                     f"  {sample} ({size:.0f} Mb): {rule} needs about "
                     f"{est/1000:.1f} GB, budget is {budget/1000:.1f} GB")
 
-    if problems:
+    if problems and memory_estimates_are_advisory():
+        _warn_once(
+            "preflight-memory",
+            "This run is PREDICTED to exceed the memory budget:\n"
+            + "\n".join(problems)
+            + "\n\nProceeding anyway: these are estimates, not measurements. The "
+              "model's residual band is inside its own 1.9 GiB noise floor and the "
+              "fixed/per-batch split is assumed. If a job is killed, lower "
+              "predictors.tiberius.chunk_bases or batch_size. Set "
+              "hardware.memory_check: refuse to stop on this instead.")
+    elif problems:
         raise WorkflowError(
             "This run is expected to exceed the memory budget before it starts:\n"
             + "\n".join(problems)

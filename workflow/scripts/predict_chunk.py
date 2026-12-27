@@ -73,7 +73,7 @@ def longest_sequence_bases(fasta_path):
     return max(longest, current)
 
 
-def check_group_memory(fasta_path, mem_mb, batch_size, seq_len):
+def check_group_memory(fasta_path, mem_mb, batch_size, seq_len, advisory=True):
     """Refuse a chunk whose longest sequence cannot fit the budget.
 
     This is the check that matters, and the load-time estimate in common.smk is
@@ -103,11 +103,24 @@ def check_group_memory(fasta_path, mem_mb, batch_size, seq_len):
     if floor_mb <= mem_mb:
         return
 
+    def report(message):
+        """Warn by default; stop only when the caller asked for a hard gate.
+
+        The prediction is an estimate with a 1.9 GiB noise floor and an assumed
+        fixed/per-batch split, so refusing a chunk on it would stop runs that
+        would have finished. The message is still printed in full, because a job
+        killed an hour later is much harder to diagnose than a warning read now.
+        """
+        if advisory:
+            print("WARNING: " + message, file=sys.stderr)
+            return
+        raise SystemExit(message)
+
     # Name the term that actually overran. Blaming the sequence when the batch
     # alone exceeds the budget sends the reader to the wrong lever, which is the
     # same mistake the group-limit advice made.
     if batch_term > mem_mb:
-        raise SystemExit(
+        return report(
             f"batch_size {batch_size} needs about {batch_term:.0f} MB before any "
             f"sequence is read, against a {mem_mb} MB budget. This chunk's "
             f"longest sequence ({longest/1e6:.1f} Mb) is not the problem. "
@@ -115,7 +128,7 @@ def check_group_memory(fasta_path, mem_mb, batch_size, seq_len):
             f"to fit this budget, so reaching this message means the rule's "
             f"mem_mb and the configured batch_size disagree.")
 
-    raise SystemExit(
+    return report(
         f"this chunk's longest sequence is {longest/1e6:.1f} Mb, which "
         f"bricks2marble cannot split, so one group must hold "
         f"{padded/1e6:.1f} Mb ({sequence_term:.0f} MB). With batch_size "
@@ -344,6 +357,9 @@ def main(snakemake):
         snakemake.resources.get("mem_mb"),
         batch_size or 16,
         int(snakemake.params.seq_len),
+        advisory=str(
+            snakemake.config["hardware"].get("memory_check", "warn")
+        ).lower() != "refuse",
     )
 
     env = dict(os.environ)

@@ -103,6 +103,20 @@ hardware:
   # There is no "require GPU" setting on purpose: a GPU problem must degrade to a
   # slower run, never a failed one.
   gpu: auto
+  # What to do when the predicted peak exceeds the budget: "warn" or "refuse".
+  #
+  # warn is the default, by decision (macarima, 2026-12-27): check the estimate,
+  # but do not treat it as critical. The measurements back that up. Two runs 3%
+  # apart in size differed by 1.9 GiB, there are no repeat measurements, and the
+  # split between the model's fixed and per-batch terms is assumed rather than
+  # measured. Refusing a run on a figure that loose would stop work that would
+  # have finished, and the operating system already has a way to stop a run that
+  # genuinely cannot fit.
+  #
+  # This governs ESTIMATES only. Checks that prevent a certain error -- an
+  # invalid seq_len, a mask/model mismatch, duplicate feature IDs, minimap2's
+  # index size -- are unaffected and still stop the run.
+  memory_check: warn
   # Inference backend. Tiberius is TensorFlow-only upstream — it has no ONNX
   # support at all — so "tensorflow" is the only implemented value today.
   # TensorFlow ships wheels for linux-x86_64, macosx_arm64 and win_amd64 across

@@ -160,23 +160,35 @@ def _snakemake_binary():
 
 
 @pytest.mark.skipif(_snakemake_binary() is None, reason="snakemake not installed")
-def test_a_budget_below_the_floor_is_refused():
-    """Below the cost of batch_size=1 there is no configuration that fits, so
-    the run must be refused outright rather than attempted.
+def test_a_budget_below_the_floor_warns_by_default_and_stops_when_strict():
+    """A budget below the cost of batch_size=1 is still only a PREDICTION.
 
-    Note 6 GB is NOT such a budget any more: it scales down to batch_size=4 and
-    runs, which is the correct behaviour and the reason this test moved to a
-    genuinely impossible figure."""
+    This test used to assert the run was refused outright. The policy changed
+    (macarima: check the estimate, do not treat it as critical), and the
+    measurements support it — the model's residual band sits inside its own
+    1.9 GiB noise floor. So the default warns and proceeds, and the operating
+    system remains the thing that stops a run which genuinely cannot fit.
+
+    Both behaviours are checked, because a setting nobody exercises is a setting
+    that quietly stops working.
+    """
     import subprocess
     root = Path(__file__).resolve().parents[1]
-    result = subprocess.run(
-        [_snakemake_binary(), "-n", "-s", "workflow/Snakefile", "-d", ".",
-         "--profile", "config/profiles/laptop", "--resources", "mem_mb=1000"],
+    base = [_snakemake_binary(), "-n", "-s", "workflow/Snakefile", "-d", ".",
+            "--profile", "config/profiles/laptop", "--resources", "mem_mb=1000"]
+
+    lenient = subprocess.run(base, cwd=root, capture_output=True, text=True,
+                             timeout=300)
+    combined = lenient.stdout + lenient.stderr
+    assert lenient.returncode == 0, combined[-1500:]
+    assert "predicted" in combined.lower(), combined[-1500:]
+
+    strict = subprocess.run(
+        base + ["--config",
+                "hardware={gpu: false, backend: tensorflow, memory_check: refuse}"],
         cwd=root, capture_output=True, text=True, timeout=300)
-    combined = result.stdout + result.stderr
-    assert result.returncode != 0, (
-        "1 GB cannot hold even batch_size=1, but the run was accepted")
-    assert "cannot hold even batch_size=1" in combined, combined[-1500:]
+    assert strict.returncode != 0, (
+        "memory_check: refuse must still stop a run it predicts cannot fit")
 
 
 @pytest.mark.skipif(_snakemake_binary() is None, reason="snakemake not installed")
@@ -209,6 +221,41 @@ def test_the_warning_reports_both_memory_terms():
 
 
 @pytest.mark.skipif(_snakemake_binary() is None, reason="snakemake not installed")
+def test_memory_estimates_warn_by_default_and_can_be_made_strict():
+    """Decided by macarima: check the estimate, do not treat it as critical.
+
+    The measurements agree. The noise floor is 1.9 GiB, nothing was measured
+    twice, and the split between the fixed and per-batch terms is assumed. A
+    guard that stops work on a figure that loose costs more than it saves, and
+    the operating system already stops a run that genuinely cannot fit.
+
+    This governs ESTIMATES only. Checks that prevent a certain error still stop
+    the run, and the tests for those are elsewhere in this file and in
+    test_inference.py.
+    """
+    text = (Path(__file__).resolve().parents[1] / "config" / "config.yaml").read_text()
+    assert "memory_check: warn" in text
+    common = (RULES / "common.smk").read_text()
+    assert "def memory_estimates_are_advisory(" in common
+
+
+def test_an_advisory_chunk_guard_warns_and_a_strict_one_stops(tmp_path, capsys):
+    pc = _load("predict_chunk.py")
+    fasta = tmp_path / "chunk.fa"
+    fasta.write_text(">big\n" + ("ACGT" * 500_000 + "\n") * 4)  # 8 Mb, one seq
+
+    # Advisory: the run continues, but the reason is printed in full, because a
+    # job killed an hour later is far harder to diagnose than a warning now.
+    pc.check_group_memory(fasta, 10000, 4, 100080, advisory=True)
+    captured = capsys.readouterr()
+    assert "WARNING" in captured.err
+    assert "cannot split" in captured.err
+
+    # Strict: the same condition stops the run.
+    with pytest.raises(SystemExit):
+        pc.check_group_memory(fasta, 10000, 4, 100080, advisory=False)
+
+
 def test_a_budget_too_small_for_any_batch_says_so_without_false_advice():
     """4 GB cannot hold batch 1 beside the smallest useful group.
 
@@ -224,7 +271,8 @@ def test_a_budget_too_small_for_any_batch_says_so_without_false_advice():
     root = Path(__file__).resolve().parents[1]
     result = subprocess.run(
         [_snakemake_binary(), "-n", "-s", "workflow/Snakefile", "-d", ".",
-         "--profile", "config/profiles/laptop", "--resources", "mem_mb=4000"],
+         "--profile", "config/profiles/laptop", "--resources", "mem_mb=4000",
+         "--config", "hardware={gpu: false, backend: tensorflow, memory_check: refuse}"],
         cwd=root, capture_output=True, text=True, timeout=300)
     combined = result.stdout + result.stderr
     assert result.returncode != 0
@@ -487,7 +535,7 @@ def test_a_chunk_whose_longest_sequence_cannot_fit_is_refused(tmp_path):
     pc.check_group_memory(fasta, 28000, 16, 100080)
     pc.check_group_memory(fasta, 16000, 4, 100080)
     with pytest.raises(SystemExit) as excinfo:
-        pc.check_group_memory(fasta, 10000, 4, 100080)
+        pc.check_group_memory(fasta, 10000, 4, 100080, advisory=False)
 
     message = str(excinfo.value)
     assert "cannot split" in message
@@ -521,7 +569,7 @@ def test_many_short_sequences_do_not_trip_the_chunk_guard(tmp_path):
     # The batch term alone overruns only at a window far above the fitted one;
     # at 400050 a batch of 16 costs more than a 14 GB budget before any base.
     with pytest.raises(SystemExit) as excinfo:
-        pc.check_group_memory(fasta, 14000, 16, 400050)
+        pc.check_group_memory(fasta, 14000, 16, 400050, advisory=False)
     message = str(excinfo.value)
     assert "is not the problem" in message
     assert "before any sequence is read" in message

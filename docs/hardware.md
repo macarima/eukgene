@@ -684,3 +684,34 @@ Pending measurement: every figure in the 400,050 column is scaled from runs at
 100,080, and the fourfold batch-term scaling is assumed. The batch series now
 running measures both, including repeats at the endpoints, because a 1.9 GiB
 noise floor cannot resolve a 3 GiB effect from single runs.
+
+## Memory estimates are advisory
+
+Decision (macarima, 2026-12-27): check the estimate, but do not treat it as
+critical. `hardware.memory_check` defaults to `warn`.
+
+The measurements support it. Two runs 3% apart in size differed by 1.9 GiB, no
+configuration was measured twice, and the split between the model's fixed and
+per-batch terms is assumed rather than measured. Refusing a run on a figure that
+loose stops work that would have finished, and the operating system already stops
+a run that genuinely cannot fit. The prediction is still computed and still
+printed in full, because a job killed an hour in is much harder to diagnose than
+a warning read at the start.
+
+`hardware.memory_check: refuse` restores the hard gate, and both paths are
+tested — a setting nobody exercises is a setting that quietly stops working.
+
+**This governs estimates only.** Checks that prevent a certain error are
+unchanged and still stop the run:
+
+| check | why it stays hard |
+|---|---|
+| `seq_len` divisible by 9 and 2 | upstream's own constraint; the model cannot run otherwise |
+| mask/model pairing | a softmasked genome into an unmasked model loses accuracy silently |
+| unknown model name | names a file that does not exist |
+| duplicate feature IDs at merge | corrupts parent/child links in the output |
+| `combine` with several predictions | would emit one candidate as "final" |
+| minimap2 `-I` | wrong index size is a real failure, not a prediction |
+
+The model work stops here. It is fitted well enough for a warning, and fitting it
+further would be effort spent on a number that no longer gates anything.
