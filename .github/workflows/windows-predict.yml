@@ -1,0 +1,71 @@
+# Installs eukgene on native Windows with windows/setup.ps1 and annotates a real
+# yeast chromosome with Tiberius. The same run on Linux must find the same genes.
+name: Windows prediction
+on:
+  push:
+    paths: ["windows/*", "workflow/rules/predict.smk", "workflow/scripts/*predict*", "workflow/envs/tiberius.yaml", "config/fork.yaml", ".github/workflows/windows-predict.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  PYTHONUTF8: "1"
+  GENOME: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore&id=NC_001133.9&rettype=fasta
+jobs:
+  tools:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -yq g++-mingw-w64-x86-64-posix libz-mingw-w64-dev autoconf cmake nasm
+      - run: windows/native/build.sh
+      - uses: actions/upload-artifact@v4
+        with: {name: tools, path: windows/native/build/bin, retention-days: 3}
+  windows:
+    needs: tools
+    runs-on: windows-2025
+    timeout-minutes: 40
+    # Windows PowerShell 5.1, which every Windows has.
+    defaults: {run: {shell: powershell}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: tools, path: tools}
+      - run: powershell -ExecutionPolicy Bypass -File windows\setup.ps1 -Tools tools
+      - run: |
+          curl.exe -sSf -o genome.fa "$env:GENOME"
+          [IO.File]::WriteAllText("$pwd\samples.tsv", "sample`tspecies`tclade`tmodel_cfg`tgenome_mb`tfasta`nyeast`tS. cerevisiae`tFungi`tfungi`t0.23`tgenome.fa`n")
+          powershell -ExecutionPolicy Bypass -File windows\eukgene.ps1 --cores 4 --resources peak_mem=1 gpu=1 --config test_set=samples.tsv workdir=out -- out/yeast/final.gff3
+          if ($LASTEXITCODE) { Get-Content out\yeast\logs\*; exit 1 }
+      - run: Get-Content out\yeast\benchmark\predict_chunk*.tsv
+      - uses: actions/upload-artifact@v4
+        with: {name: gff-windows, path: out/yeast/final.gff3, retention-days: 3}
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: |
+          pip install -q -r windows/requirements.txt
+          pip install -q --no-deps bricks2marble==0.2.0 hidten==1.0.0
+          git clone -q https://github.com/Gaius-Augustus/Tiberius ~/Tiberius
+          git -C ~/Tiberius checkout -q "$(sed -nE 's/^ +commit: *([0-9a-f]{40}).*/\1/p' config/fork.yaml)"
+      - run: |
+          curl -sSf -o genome.fa "$GENOME"
+          printf 'sample\tspecies\tclade\tmodel_cfg\tgenome_mb\tfasta\nyeast\tS. cerevisiae\tFungi\tfungi\t0.23\tgenome.fa\n' > samples.tsv
+          snakemake --cores 4 --resources peak_mem=1 gpu=1 --config test_set=samples.tsv workdir=out -- out/yeast/final.gff3 || { cat out/yeast/logs/*; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with: {name: gff-linux, path: out/yeast/final.gff3, retention-days: 3}
+  compare:
+    needs: [windows, linux]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+      - run: |
+          grep -c $'\tgene\t' gff-linux/final.gff3
+          # Coordinates, strand and phase. Scores may differ in the last digits.
+          for os in linux windows; do grep -v '^#' gff-$os/final.gff3 | cut -f1,3-5,7,8 > $os.txt; done
+          [ "$(grep -c gene linux.txt)" -gt 30 ]
+          diff linux.txt windows.txt && echo "same genes on both"
+          cmp gff-linux/final.gff3 gff-windows/final.gff3 && echo "identical files" || true

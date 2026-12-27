@@ -55,6 +55,11 @@ wrong:
 * *"HMMER depends on POSIX."* The author's BUSCO Studio already ships a native
   `hmmsearch.exe`, cross-compiled with mingw-w64.
 
+Install with `windows/setup.ps1` and run with `windows/eukgene.ps1`. Neither needs
+administrator rights. HISAT2 is not used, but was checked in case it is needed:
+2.2.3 cross-compiles without source changes and gave the same index and
+alignments as on Linux on a 2.4 Mb test genome (GPL-3).
+
 | Part | Native Windows |
 |---|---|
 | minimap2, miniprot, samtools, StringTie, gffcompare, gffread, Red, fastp | yes, `windows/native/` |
