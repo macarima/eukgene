@@ -544,7 +544,7 @@ Refitted: **1257 MB per batch unit, 165 MB per Mb grouped**, residuals inside
 assemblies where group size was never varied on its own; it overpredicted chr1
 by 11.9 GiB.
 
-### Vertebrates are reachable after all, at batch 1
+### Vertebrates are reachable after all, at batch 1 — WITHDRAWN, see below
 
 | batch | batch term at 400,050 | with a 197 Mb chromosome |
 |---|---|---|
@@ -643,3 +643,44 @@ produces: `MB = 4926 + 3292 * sqrt(group_mb)`, residuals −1.4 … +1.1 GiB ove
 and 206 windows) differ by 1.9 GiB, so the ±1.4 GiB residual band is already
 inside single-measurement noise. The fit should not be read as better than the
 data supports.
+
+## Withdrawn again: batch_size barely moves a long chromosome
+
+The section above says a 197 Mb chromosome needs 39.4 GiB at `batch_size` 1 and
+therefore fits a 44 GB budget. That figure was **scaled, never measured**, and it
+came from the linear fit, where the batch term was large (1257 MB per unit) and
+so looked reducible. Under the sqrt fit — which matches the measurement at that
+chromosome to 0.1 GiB — the arithmetic is different:
+
+| batch | seq_len | batch term | group term | total |
+|---|---|---|---|---|
+| 16 | 100,080 | 4.8 GiB | 45.1 GiB | 49.9 GiB |
+| 4 | 100,080 | 2.2 GiB | 45.1 GiB | 47.3 GiB |
+| 1 | 100,080 | 1.6 GiB | 45.1 GiB | 46.6 GiB |
+| 4 | 400,050 | 4.8 GiB | 45.1 GiB | 49.9 GiB |
+| 1 | 400,050 | 2.2 GiB | 45.1 GiB | 47.3 GiB |
+
+Measured at batch 16 / 100,080: **49.8 GiB**, against 49.9 predicted.
+
+**The group term is 45.1 GiB and no setting reduces it.** The sequence cannot be
+split, so neither `chunk_bases` nor `--group_size_limit` touches it, and even
+attributing the entire 4,920 MB constant to the batch would save at most 3.2 GiB.
+Dropping from batch 16 to batch 1 saves about 3 GiB on a figure near 47.
+
+So a 197 Mb chromosome needs roughly 47 GiB whatever the batch size. It ran on
+this machine only because the 8 GB swap covered the overshoot past the 47 GiB
+allocation. What follows:
+
+- **A 64 GB host can do vertebrates**, with the WSL allocation raised above the
+  current 48 GB — the host has the memory, the VM was not given it.
+- **A 16 or 32 GB machine cannot**, at any batch size, for a genome with a
+  100 Mb-plus chromosome. This is not tunable, and the installer should say so
+  rather than let a run reach hour two and die.
+- The largest chromosome sets a hard floor on the memory requirement. It is the
+  one number that should be checked before a run starts, which is what
+  `check_group_memory` does.
+
+Pending measurement: every figure in the 400,050 column is scaled from runs at
+100,080, and the fourfold batch-term scaling is assumed. The batch series now
+running measures both, including repeats at the endpoints, because a 1.9 GiB
+noise floor cannot resolve a 3 GiB effect from single runs.
