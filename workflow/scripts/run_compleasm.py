@@ -220,7 +220,9 @@ def build_protein_command(proteins, outdir, lineage, library, threads, odb):
 
 
 def build_genome_command(genome, outdir, lineage, library, threads, odb):
-    """`compleasm run` -- completeness of the ASSEMBLY, i.e. the denominator.
+    """`compleasm run` -- completeness of the ASSEMBLY. NOT a ceiling on the
+    protein score; see this module's docstring for the measurement that
+    refuted that.
 
     Flags from v0.2.10's run subparser. `--odb` is always passed: leaving it
     out takes the tool's default rather than our configured one.
@@ -281,7 +283,7 @@ def resolve_mode(snakemake):
     if which not in ("protein", "genome"):
         raise SystemExit(
             "the compleasm rule must set params.mode to 'protein' (score our\n"
-            "predicted proteome) or 'genome' (score the assembly, the denominator).\n"
+            "predicted proteome) or 'genome' (score the assembly).\n"
             f"Got {which!r}. These answer different questions and are not\n"
             "interchangeable; see this script's docstring."
         )
@@ -289,6 +291,31 @@ def resolve_mode(snakemake):
 
 
 def main(snakemake):
+    """Wrapper that copies a refusal into the rule's own log file.
+
+    Every refusal below writes to stderr, which reaches the console and the
+    Snakemake log -- but NOT the rule's log file, which stayed empty while
+    Snakemake told the user to look in exactly that file for details. So a
+    carefully worded explanation sat somewhere nobody is directed to look.
+    Measured on a real run. The message goes to both from here on.
+    """
+    try:
+        return _main(snakemake)
+    except SystemExit as exc:
+        message = str(exc)
+        if message:
+            try:
+                log = Path(snakemake.log[0])
+                log.parent.mkdir(parents=True, exist_ok=True)
+                with log.open("a", encoding="utf-8") as fh:
+                    fh.write(message.rstrip("\n") + "\n")
+            except Exception:
+                # Never let logging the failure replace the failure.
+                pass
+        raise
+
+
+def _main(snakemake):
     summary_out = Path(snakemake.output.summary)
     outdir = summary_out.parent
     threads = int(snakemake.threads or 1)

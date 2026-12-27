@@ -392,6 +392,31 @@ def test_compleasm_detects_a_library_that_would_hit_the_dead_host(tmp_path):
     assert any("refseq_db" in p for p in mod.staged_lineage_problems(lib, lineage, "odb10"))
 
 
+def test_compleasm_refusal_reaches_the_rule_log(tmp_path):
+    """Snakemake points the user at the rule's log; the refusal must be in it.
+
+    The message went to stderr only, so the log file Snakemake names was
+    empty and anyone who opened it found no reason for the failure.
+    """
+    mod = _compleasm()
+    logfile = tmp_path / "logs" / "compleasm_genome.log"
+
+    class _SM:
+        output = type("o", (), {"summary": str(tmp_path / "out" / "summary.txt")})()
+        params = type("p", (), {"mode": "genome", "lineage": "fungi"})()
+        input = type("i", (), {"fasta": str(tmp_path / "genome.fa")})()
+        config = {"evaluate": {"compleasm_library": None,
+                               "compleasm_odb": "odb12"}}
+        threads = 1
+        log = [str(logfile)]
+
+    with pytest.raises(SystemExit):
+        mod.main(_SM)
+
+    assert logfile.exists(), "the rule's log file was never written"
+    assert "compleasm_library" in logfile.read_text()
+
+
 def test_compleasm_startup_markers_follow_the_odb_version():
     """The eukaryota marker is named after --odb, so it cannot be hardcoded."""
     mod = _compleasm()
