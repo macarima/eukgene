@@ -42,6 +42,16 @@ and are marked as such, because a reader should not mistake them for lookups:
         already fetched), so it must not be allowed to select a model by
         being the only thing staged.
 
+THE SECOND PREDICTOR
+--------------------
+Vipsania 1.1.0 is adopted and covers ten clades Tiberius does not, nematoda
+among them. It is not implemented here yet, so those clades end in a refusal --
+but the refusal distinguishes "our implementation has a gap" from "no model
+exists", because they call for different things from the user, and it marks
+where the second predictor attaches. A neighbouring Tiberius model is NOT
+substituted for a Vipsania clade: closing that gap is the whole reason
+Vipsania was adopted.
+
 MASKING PAIRING
 ---------------
 Only mammalia has both a softmasking and an unmasked variant, so when the call
@@ -88,6 +98,22 @@ LINEAGE_TO_MODEL = {
 # Lineages that identify no clade and must never select a model on their own.
 UNINFORMATIVE_LINEAGES = {"eukaryota", "bacteria", "archaea"}
 
+# Clades Vipsania 1.1.0 ships a model for and Tiberius does not. Vipsania is
+# adopted (it is MIT, from the same group, and unsupervised, so it needs no
+# annotated reference) but not yet implemented here, so these currently end in
+# a refusal. The point of listing them is that the refusal can say "another
+# predictor we have already chosen covers this" instead of "no model exists",
+# which is a different and more useful thing for a user to be told -- and it
+# marks where the second predictor attaches rather than leaving a later reader
+# to rediscover that the gap was already answered.
+#
+# Nematoda matters most: the roadmap once had us training a nematode model
+# ourselves, and Vipsania already has one.
+VIPSANIA_ONLY_CLADES = {
+    "nematoda", "amoebozoa", "cnidaria", "porifera", "rhodophyta",
+    "spiralia", "tunicata", "echinodermata", "discoba", "alveolata",
+}
+
 MAMMALIA_VARIANTS = {
     True: "mammalia_softmasking_v2",
     False: "mammalia_nosofttmasking_v2",
@@ -122,9 +148,21 @@ def model_for_lineage(lineage):
             f"model or taxon id directly."
         )
     if clade not in LINEAGE_TO_MODEL:
+        if clade in VIPSANIA_ONLY_CLADES:
+            return None, (
+                f"Tiberius ships no model for '{clade}', but Vipsania does, and "
+                f"Vipsania is already adopted for exactly this reason. It is not "
+                f"implemented in this pipeline yet, so this genome cannot be "
+                f"annotated here today -- that is a gap in our implementation, "
+                f"not in the available models. Do not substitute a neighbouring "
+                f"Tiberius model: the clade gap is what Vipsania is for."
+            )
         return None, (
-            f"no Tiberius model is mapped to the lineage '{clade}'. The models "
-            f"we ship cover {', '.join(sorted(set(m for m, _ in LINEAGE_TO_MODEL.values())))}."
+            f"no model is mapped to the lineage '{clade}'. Tiberius covers "
+            f"{', '.join(sorted(set(m for m, _ in LINEAGE_TO_MODEL.values())))}; "
+            f"Vipsania adds {', '.join(sorted(VIPSANIA_ONLY_CLADES))} once "
+            f"implemented. Neither covers this clade, so a model would have to "
+            f"be trained."
         )
     return LINEAGE_TO_MODEL[clade]
 

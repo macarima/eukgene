@@ -577,8 +577,33 @@ def test_lineage_mapping_marks_its_judgement_calls():
     assert caveat and "broader" in caveat, "the approximation must be stated"
 
     model, reason = mod.model_for_lineage("nematoda_odb12")
-    assert model is None, "we ship no nematode model; do not invent one"
+    assert model is None, "Tiberius has no nematode model; do not invent one"
     assert reason
+    # and it must not be substituted with a neighbouring Tiberius model
+    assert "insecta" not in reason and "vertebrates" not in reason
+
+
+def test_vipsania_clades_refuse_differently_from_genuinely_uncovered_ones():
+    """Vipsania is adopted and covers nematoda; Tiberius does not.
+
+    "our implementation has a gap" and "no model exists anywhere" ask different
+    things of the user, so the refusals must not read the same. And a
+    neighbouring Tiberius model must never be substituted: closing that clade
+    gap is the reason Vipsania was adopted.
+    """
+    mod = _clade()
+    assert "nematoda" in mod.VIPSANIA_ONLY_CLADES
+
+    model, reason = mod.model_for_lineage("nematoda_odb12")
+    assert model is None
+    assert "Vipsania" in reason, "say that a predictor we already chose covers it"
+    assert "not implemented" in reason
+
+    # a clade neither predictor covers reads differently
+    model, other = mod.model_for_lineage("placozoa_odb12")
+    assert model is None
+    assert "trained" in other
+    assert other != reason
 
 
 def test_taxid_mapping_prefers_the_specific_model():
