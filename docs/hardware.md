@@ -14,8 +14,8 @@ and no cluster executor configuration.
 
 | RAM | Target |
 |---|---|
-| 16 GB | floor. Genomes under 100 Mb (fungi, algae) |
-| 64 GB | genomes over 100 Mb |
+| 16 GB | floor. Genomes under 100 Mb (fungi, algae). **Measured:** a 20.45 Mb chromosome (chicken chr10) peaked at 4.6 GiB RSS, 6.3 GiB counting reserved, in 8:32 native at batch 4 |
+| 64 GB | genomes over 100 Mb. **Not measured** |
 | under 16 GB | not supported. **Warn, do not refuse** |
 
 Under 16 GB is declined rather than accommodated for a measured reason: such a
@@ -28,7 +28,13 @@ estimates and a small genome may well finish.
 **The 64 GB row is an assumption about who our users are, not a measurement.**
 The reasoning is macarima's: researchers working on genomes over 100 Mb have
 64 GB or more anyway. Native batch-4 runs of chicken chr10 and chr1 are in
-progress and will replace this row with measured numbers.
+were planned to replace both rows with measured numbers. chr10 was measured and
+is in the table above. **chr1 (196 Mb) was deliberately not run**: about 90
+minutes of measurement for a row already labelled an assumption, with the first
+release as the priority. The chr10 figure is a single run, and not taken on an
+actual 16 GB machine -- it is usage measured on a 64 GB one, so it shows the
+work fitting in 16 GB rather than a 16 GB machine observed finishing. Specify
+against the 6.3 GiB reserved figure, not the 4.6 GiB resident one.
 
 **Size is the wrong axis; longest sequence is the right one.** Peak memory is
 set by the longest sequence held at once, not by assembly size. Our chunker
