@@ -56,7 +56,7 @@ rule predict_chunk:
         backend     = inference_backend,
         # Taken from the resolved model, never from a config key of its own.
         # A third copy of this fact could disagree with the other two.
-        softmasking = lambda w: SOFTMASKED_MODELS.get(RESOLVED_MODELS.get(w.sample), False),
+        softmasking = lambda w: RESOLVED_MODELS.get(w.sample) in SOFTMASKED_MODELS,
     threads: 4
     resources:
         mem_mb = mem_mb("predict_chunk"),

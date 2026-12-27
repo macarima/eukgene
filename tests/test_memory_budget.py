@@ -337,12 +337,17 @@ def test_the_memory_model_scales_with_the_window_it_was_fitted_at():
 
 
 def test_memory_model_is_fitted_to_the_measured_series():
-    """Nine genomes, 15 to 142 Mb. The first model said peak was flat in
-    assembly size; measured means are 20.6 GiB under 20 Mb against 36.2 GiB over
-    80 Mb, so it was not flat and the model needed a size term."""
+    """Refitted on seven single-chromosome runs, 20.5 to 196.4 Mb.
+
+    The nine-genome fit (1098 / 218) was taken on whole assemblies, where group
+    size was never varied independently. The chicken series varies exactly that,
+    one sequence at a time, and gives 1257 MB per batch unit and 165 MB per Mb
+    grouped, with residuals inside ±2.6 GiB across the whole range. The old
+    slope overpredicted chr1 by 11.9 GiB (61.7 against 49.8 measured).
+    """
     common = (RULES / "common.smk").read_text()
-    assert "MB_PER_BATCH_UNIT = 1098" in common
-    assert "MB_PER_CHUNK_MB = 218" in common
+    assert "MB_PER_BATCH_UNIT = 1257" in common
+    assert "MB_PER_CHUNK_MB = 165" in common
     # The saturation that made the wrong model look right must be recorded, or
     # someone reading 89 Mb and 142 Mb as equal will re-derive "flat".
     assert "saturation, not flatness" in common
@@ -389,7 +394,7 @@ def test_one_definition_of_predicted_peak():
     # pair: usable() asks group_limit_mb, and predicted_peak_mb asks
     # chunk_mem_mb, which asks group_limit_mb with the SAME batch size.
     assert "def group_limit_mb(batch_size, budget):" in common
-    assert "return group_limit_mb(batch, budget) >= MIN_GROUP_MB" in common
+    assert "return predicted_peak_mb(batch) <= budget" in common
     assert "chunk_mem_mb(batch_size)" in common
     assert "while usable(probe):" in common
 
@@ -421,21 +426,26 @@ def test_impossible_budget_names_the_chunk_as_the_lever():
 # ------------------------------------------- the longest sequence, which the
 # ------------------------------------------- group limit cannot cut
 
-def test_the_longest_sequence_cannot_be_assumed_away():
-    """bricks2marble tests the group limit AFTER adding a sequence, so a group
-    can exceed it by one whole sequence. Measured: a genome of one 7.44 Mb
-    sequence peaked at 14.1 GiB with a 100 Mb limit and 13.9 GiB with a 1 Mb
-    limit — a sevenfold drop below the sequence length moved it 0.2 GiB.
+def test_the_longest_sequence_is_a_floor_not_an_added_cost():
+    """Measured twice, and the second run corrected the first correction.
 
-    The failure this guards is specific: a guard keyed on the group limit alone
-    reads as safe on exactly the assemblies where it is not.
+    Pass E: a genome of one 7.44 Mb sequence peaked at 14.1 GiB with a 100 Mb
+    group limit and 13.9 GiB with a 1 Mb limit, so the limit does not bound a
+    sequence it cannot split. I then modelled the longest sequence as a cost
+    ADDED to the group.
+
+    Pass F's control shows that is wrong in kind. chr5, one 59.5 Mb sequence,
+    peaked at 31.0 GiB; 191 sequences whose longest is 6.25 Mb, totalling
+    58.2 Mb, peaked at 31.3 GiB. Length of the longest sequence changes nothing —
+    total padded bases in the group is the cost. A long sequence matters only
+    because it cannot be split, so it sets a FLOOR on group size.
     """
     common = (RULES / "common.smk").read_text()
     assert "def longest_sequence_mb(" in common
-    assert "def worst_case_longest_mb(" in common
-    # It must come out of the budget inside group_limit_mb, not be added to the
-    # declaration afterwards; otherwise the search and the declaration disagree.
-    assert "- longest_mb * MB_PER_CHUNK_MB" in common
+    assert "def effective_group_mb(" in common
+    # A floor, taken with max(), not a term subtracted from the budget.
+    assert "return max(MIN_GROUP_MB, limit, padded)" in common
+    assert "- longest_mb * MB_PER_CHUNK_MB" not in common
 
 
 def test_an_unknown_longest_sequence_is_announced_not_treated_as_zero():

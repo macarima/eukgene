@@ -507,3 +507,59 @@ drives memory — and holding the window fixed is what makes its points
 comparable. The product answer for vertebrates needs a second series at 400050,
 and the figures above are still extrapolation from a slope fitted on grouped
 short sequences.
+
+## Refit on single chromosomes, and a correction to the correction
+
+Seven single-chromosome runs, chicken GRCg7b, vertebrates model, batch 16,
+seq_len 100080, CPU, unchunked. No run was killed; chr1 reached swap.
+
+| input | length | windows | peak |
+|---|---|---|---|
+| chr10 | 20,453,248 | 205 | 20.3 GiB |
+| chr5 | 59,506,338 | 595 | 31.0 GiB |
+| **control: 191 sequences** | **58,227,614 (longest 6,253,421)** | **686** | **31.3 GiB** |
+| chr4 | 90,861,225 | 908 | 35.0 GiB |
+| chr3 | 110,642,502 | 1,106 | 38.0 GiB |
+| chr2 | 149,539,284 | 1,495 | 44.2 GiB |
+| chr1 | 196,449,156 | 1,963 | 45.5 GiB RSS + 4.4 swap = **49.8 GiB** |
+
+chr1's RSS is capped by the WSL allocation, so the RSS+swap figure is the one
+used; every other run touched no swap.
+
+**The control settles the model, against my previous correction.** chr5 is one
+59.5 Mb sequence and peaked at 31.0 GiB. 191 sequences whose longest is 6.25 Mb,
+totalling 58.2 Mb, peaked at 31.3 GiB. The length of the longest sequence changes
+nothing. What costs is **total padded bases held in one group** — and the
+control's padding is why its 58.2 Mb behaves like 68.7 Mb and lands on the line.
+
+So the sequence of positions here was: group limit bounds memory (refuted by
+Pass E) → longest sequence is a cost added to the group (refuted by this
+control) → **the longest sequence is a floor on group size**, because it cannot
+be split, and the cost is the group. Only the third gets both the
+single-sequence runs and the control right. The first two each explained one and
+not the other.
+
+Refitted: **1257 MB per batch unit, 165 MB per Mb grouped**, residuals inside
+±2.6 GiB across 20.5–196.4 Mb. The nine-genome fit (1098 / 218) came from whole
+assemblies where group size was never varied on its own; it overpredicted chr1
+by 11.9 GiB.
+
+### Vertebrates are reachable after all, at batch 1
+
+| batch | batch term at 400,050 | with a 197 Mb chromosome |
+|---|---|---|
+| 16 | 78.5 GiB | 113.0 GiB |
+| 4 | 19.6 GiB | 54.1 GiB |
+| 2 | 9.8 GiB | 44.3 GiB |
+| 1 | 4.9 GiB | **39.4 GiB** |
+
+Against the 44 GB gaming budget, the largest chicken chromosome fits at
+`batch_size` 1 and marginally at 2. The earlier claim that a 100 Mb chromosome
+exceeded every profile even at batch 1 was an artefact of the too-steep 218 MB/Mb
+slope, and is withdrawn. Laptop and desktop budgets still do not reach it.
+
+Caveats that travel with this: one measurement per configuration, no batch-size
+variation (so the intercept and the per-batch slope are still not separated), and
+the 400,050 column is scaled from runs at 100,080 rather than measured. The
+control's run split into two groups for reasons not established, which barely
+affects the comparison but is unexplained.

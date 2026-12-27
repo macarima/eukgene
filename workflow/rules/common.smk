@@ -2,6 +2,7 @@
 clade and evidence out of the wildcard space."""
 
 import csv
+import math
 from pathlib import Path
 
 WORK = Path(config["workdir"])
@@ -385,8 +386,8 @@ MEM_MODEL = {
 # size — but because the chunk is capped, not because the tool behaves that way.
 # The original claim was right about our pipeline for the wrong reason, and
 # would have been badly wrong for anyone running the tool directly.
-MB_PER_BATCH_UNIT = 1098   # 17575 MB intercept / batch_size 16
-MB_PER_CHUNK_MB = 218      # slope, per Mb of sequence held in one group
+MB_PER_BATCH_UNIT = 1257   # 17575 MB intercept / batch_size 16
+MB_PER_CHUNK_MB = 165      # slope, per Mb of sequence held in one group
 
 # Still unseparated: only one batch_size has been measured, so the intercept is
 # attributed entirely to batch_size * seq_len. A second measurement at another
@@ -508,16 +509,40 @@ def group_limit_mb(batch_size, budget):
     than the group limit has not been run. This must be measured before the
     vertebrate test set, whose chromosomes are 100-250 Mb.
     """
-    # The longest sequence comes out of the budget FIRST, because it is the one
-    # term no setting can reduce: the limit cannot cut a sequence. Subtracting it
-    # here rather than adding it to the declaration afterwards is what keeps the
-    # batch search and the declared memory one answer instead of two.
-    longest_mb = worst_case_longest_mb() or 0.0
     available = (budget * 0.9
                  - batch_size * MB_PER_BATCH_UNIT * seq_len_factor()
-                 - MEM_MARGIN_MB
-                 - longest_mb * MB_PER_CHUNK_MB)
+                 - MEM_MARGIN_MB)
     return available / MB_PER_CHUNK_MB
+
+
+def effective_group_mb(batch_size, budget):
+    """Mb of padded sequence one group actually holds.
+
+    The longest sequence is a FLOOR here, not a term added on top. That is the
+    correction the chicken series forced, and it is a correction to my own
+    previous correction, so the reasoning is worth keeping:
+
+    I first had memory bounded by the group limit. Pass E refuted that for a
+    single long sequence, and I replaced it with a longest-sequence term
+    SUBTRACTED from the budget — as though a long chromosome cost its length on
+    top of whatever else was grouped. The control run shows that is wrong in
+    kind. chr5 is one 59.5 Mb sequence and peaked at 31.0 GiB; 191 sequences
+    whose longest is 6.25 Mb, totalling 58.2 Mb, peaked at 31.3 GiB. The length
+    of the longest sequence changes nothing. What costs is the total padded bases
+    held in one group.
+
+    So a long sequence matters for one reason only: it cannot be split, so the
+    group holds at least its padded length however low the limit is set. A floor,
+    not an addend. Both of the earlier models get the single-sequence case right
+    and only this one also gets the control right.
+    """
+    limit = group_limit_mb(batch_size, budget)
+    longest = worst_case_longest_mb() or 0.0
+    # Padded: bricks2marble rounds each sequence up to a whole seq_len window,
+    # which is why the control's 58.2 Mb behaves like 68.7 Mb.
+    padded = math.ceil(longest * 1_000_000 / worst_case_seq_len()) * \
+        worst_case_seq_len() / 1_000_000 if longest else 0.0
+    return max(MIN_GROUP_MB, limit, padded)
 
 
 def chunk_mem_mb(batch_size=None):
@@ -535,7 +560,7 @@ def chunk_mem_mb(batch_size=None):
         return (chunk_bases / 1_000_000.0) * MB_PER_CHUNK_MB
     if batch_size is None:
         batch_size = config["predictors"]["tiberius"].get("batch_size") or 1
-    return max(MIN_GROUP_MB, group_limit_mb(batch_size, budget)) * MB_PER_CHUNK_MB
+    return effective_group_mb(batch_size, budget) * MB_PER_CHUNK_MB
 
 
 def predicted_peak_mb(batch_size):
@@ -550,10 +575,8 @@ def predicted_peak_mb(batch_size):
     budget only when the MIN_GROUP_MB floor binds, which is exactly the case that
     should be refused.
     """
-    longest_mb = worst_case_longest_mb()
-    extra = (longest_mb or 0.0) * MB_PER_CHUNK_MB
     return int(batch_size * MB_PER_BATCH_UNIT * seq_len_factor()
-               + chunk_mem_mb(batch_size) + extra + MEM_MARGIN_MB)
+               + chunk_mem_mb(batch_size) + MEM_MARGIN_MB)
 
 
 def resolve_batch_size():
@@ -589,7 +612,11 @@ def resolve_batch_size():
     # Both come out of the same budget, so a batch that consumes it all would
     # starve the group and the run would thrash on tiny groups instead.
     def usable(batch):
-        return group_limit_mb(batch, budget) >= MIN_GROUP_MB
+        # One test, so the search and the declaration cannot disagree: does the
+        # peak this batch implies fit the budget? With a budget-derived group
+        # limit this is true by construction, and false exactly when a floor
+        # binds — either MIN_GROUP_MB or a sequence too long to split.
+        return predicted_peak_mb(batch) <= budget
 
     if usable(configured):
         return configured

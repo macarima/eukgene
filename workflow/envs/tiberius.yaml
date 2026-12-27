@@ -2,8 +2,10 @@
 #
 # Three things here are deliberate and were wrong in the first draft:
 #
-# 1. python >=3.12. Tiberius 2.1.0's pyproject sets requires-python = ">=3.12".
-#    The earlier python=3.11 pin would simply not have installed.
+# 1. python >=3.12,<3.13. Tiberius 2.1.0's pyproject sets
+#    requires-python = ">=3.12", so the earlier python=3.11 pin would not have
+#    installed at all. The upper bound was added after the first real run: with
+#    no ceiling conda solved to 3.15 and tensorflow==2.20.0 had no wheel for it.
 # 2. Installed from a git tag, not from PyPI. There is no `tiberius` package on
 #    PyPI (404); upstream's own quick start clones and runs `pip install .`.
 # 3. bricks2marble, hidten and tensorflow are pinned exactly. Upstream declares
@@ -15,7 +17,12 @@
 # dependency, no mention anywhere in the repo). See docs/fork.md.
 channels: [conda-forge, bioconda]
 dependencies:
-  - python>=3.12
+  # Upper bound is REQUIRED, not tidiness. With `python>=3.12` alone, conda
+  # solved to 3.15 and `pip install tensorflow==2.20.0` then failed with "No
+  # matching distribution found" — TF ships 3.14 wheels only from 2.22.0rc0. The
+  # environment that actually runs predictions is python 3.12.16, so that is the
+  # range pinned. Raising the ceiling means re-pinning tensorflow too.
+  - python>=3.12,<3.13
   - pip
   - pip:
       - tensorflow==2.20.0

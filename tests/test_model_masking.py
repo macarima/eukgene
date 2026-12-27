@@ -75,3 +75,49 @@ def test_config_default_is_off_and_red_is_bundled():
     assert re.search(r"^\s+fail_open:\s*true", mask_block, re.M)
     # Red must stay installable, not just configurable.
     assert (ROOT / "workflow" / "envs" / "red.yaml").exists()
+
+
+def test_softmasking_params_do_not_call_dict_methods_on_a_set():
+    """SOFTMASKED_MODELS is a set. predict.smk called .get() on it.
+
+    A dry run cannot catch this: predict_chunk sits behind the split_genome
+    checkpoint, so its params are never evaluated until real chunks exist. The
+    run died with `'set' object has no attribute 'get'` after the genome was
+    split — nine seconds in, but only on the first real invocation.
+
+    Checked by reading the source, because importing a .smk outside Snakemake is
+    not possible and a dry run demonstrably does not reach it.
+    """
+    rules = Path(__file__).resolve().parents[1] / "workflow" / "rules"
+    common = (rules / "common.smk").read_text()
+
+    set_names = set(re.findall(r"^(\w+) = \{\w+ for ", common, re.M))
+    assert "SOFTMASKED_MODELS" in set_names, (
+        "SOFTMASKED_MODELS is no longer a set comprehension; this test needs "
+        "updating rather than deleting")
+
+    for smk in rules.glob("*.smk"):
+        for name in set_names:
+            for method in (".get(", ".items(", ".keys(", ".values("):
+                assert f"{name}{method}" not in smk.read_text(), (
+                    f"{smk.name} calls {name}{method} on a set")
+
+
+def test_softmasking_resolves_for_every_vendored_model():
+    """The membership test must give a bool for every real model name, including
+    the ones with no softmasking variant."""
+    root = Path(__file__).resolve().parents[1]
+    registry = {}
+    for cfg in sorted((root / "resources" / "tiberius_model_cfg").glob("*.yaml")):
+        for line in cfg.read_text().splitlines():
+            if line.startswith("softmasking:"):
+                registry[cfg.stem] = line.split(":", 1)[1].strip().lower() == "true"
+                break
+
+    softmasked = {name for name, flag in registry.items() if flag}
+    assert softmasked, "no softmasking model found; the fixture is wrong"
+
+    for name in registry:
+        assert isinstance(name in softmasked, bool)
+    # An unresolved model must be falsy, not an error.
+    assert (None in softmasked) is False

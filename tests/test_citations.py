@@ -124,3 +124,52 @@ def test_vipsania_entry_is_marked_unverified(registry):
     fetched and the entry is corrected — not edited to match a guess.
     """
     assert registry["vipsania"]["verified"] is False
+
+
+def test_recorded_version_keys_are_citation_keys():
+    """versions.json feeds the citation renderer by name, so a mismatch means a
+    tool is cited with no version or a version is recorded for nothing."""
+    import importlib.util
+
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location(
+        "record_versions", root / "workflow" / "scripts" / "record_versions.py")
+    rv = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rv)
+
+    registry = yaml.safe_load((root / "resources" / "citations.yaml").read_text())
+    probed = set(rv.PROBES) | set(rv.PYTHON_PACKAGES)
+    assert probed, "nothing is probed; this test is checking nothing"
+    unknown = probed - set(registry)
+    assert not unknown, f"probed tools missing from citations.yaml: {unknown}"
+
+
+def test_an_absent_tool_is_recorded_as_absent_not_invented():
+    """A run that never aligned RNA-seq has no minimap2 version. Guessing one
+    puts a version nothing produced into somebody's methods section."""
+    import importlib.util
+
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location(
+        "record_versions", root / "workflow" / "scripts" / "record_versions.py")
+    rv = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rv)
+
+    assert rv.probe_command(["definitely_not_a_tool_xyz", "-v"], r"(\d+)") == rv.ABSENT
+    assert rv.probe_python_package("no_such_package_xyz_123") == rv.ABSENT
+    # Present but unreadable is a DIFFERENT fact from absent, and must stay so.
+    assert rv.ABSENT != rv.UNKNOWN
+    assert rv.probe_command(["python3", "--version"], r"(zzz)") == rv.UNKNOWN
+
+
+def test_every_env_pins_an_upper_bound_on_python():
+    """`python>=3.12` with no ceiling solved to 3.15, and tensorflow==2.20.0 has
+    no wheel for it. The failure surfaced only at install time, in a real run."""
+    root = Path(__file__).resolve().parents[1]
+    envs = sorted((root / "workflow" / "envs").glob("*.yaml"))
+    assert envs, "no env files found; this test is checking nothing"
+    for env in envs:
+        for line in env.read_text().splitlines():
+            stripped = line.strip().lstrip("- ").strip()
+            if stripped.startswith("python") and ">=" in stripped:
+                assert "<" in stripped, f"{env.name} has an unbounded python: {stripped}"
