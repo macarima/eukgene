@@ -180,7 +180,37 @@ def test_a_budget_below_the_floor_is_refused():
 
 @pytest.mark.skipif(_snakemake_binary() is None, reason="snakemake not installed")
 def test_a_tight_budget_scales_down_instead_of_failing():
-    """6 GB is too small for the pinned batch size but large enough to run."""
+    """12 GB is too small for the pinned batch size but large enough to run."""
+    import subprocess
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        [_snakemake_binary(), "-n", "-s", "workflow/Snakefile", "-d", ".",
+         "--profile", "config/profiles/laptop", "--resources", "mem_mb=12000"],
+        cwd=root, capture_output=True, text=True, timeout=300)
+    combined = result.stdout + result.stderr
+    assert result.returncode == 0, combined[-2000:]
+    assert "batch_size reduced from 16 to" in combined
+
+
+@pytest.mark.skipif(_snakemake_binary() is None, reason="snakemake not installed")
+def test_the_warning_reports_both_memory_terms():
+    """Reporting only the batch term understates the peak by the chunk cost,
+    which is the larger of the two on a small budget."""
+    import subprocess
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        [_snakemake_binary(), "-n", "-s", "workflow/Snakefile", "-d", ".",
+         "--profile", "config/profiles/laptop"],
+        cwd=root, capture_output=True, text=True, timeout=300)
+    combined = result.stdout + result.stderr
+    assert "for the batch plus" in combined and "Mb chunk," in combined
+    assert "MB declared)" in combined
+
+
+@pytest.mark.skipif(_snakemake_binary() is None, reason="snakemake not installed")
+def test_a_budget_too_small_for_one_chunk_blames_the_chunk():
+    """6 GB cannot hold a 20 Mb chunk at any batch size. The honest advice is to
+    lower chunk_bases, which costs only time, not to buy a bigger machine."""
     import subprocess
     root = Path(__file__).resolve().parents[1]
     result = subprocess.run(
@@ -188,8 +218,8 @@ def test_a_tight_budget_scales_down_instead_of_failing():
          "--profile", "config/profiles/laptop", "--resources", "mem_mb=6000"],
         cwd=root, capture_output=True, text=True, timeout=300)
     combined = result.stdout + result.stderr
-    assert result.returncode == 0, combined[-2000:]
-    assert "batch_size reduced from 16 to 4" in combined
+    assert result.returncode != 0
+    assert "chunk_bases" in combined
 
 
 @pytest.mark.skipif(_snakemake_binary() is None, reason="snakemake not installed")
@@ -255,9 +285,57 @@ def test_batch_size_is_pinned_in_config():
     assert 100080 % 9 == 0 and 100080 % 2 == 0
 
 
-def test_measured_peak_is_recorded_not_the_old_guess():
+def test_memory_model_is_fitted_to_the_measured_series():
+    """Nine genomes, 15 to 142 Mb. The first model said peak was flat in
+    assembly size; measured means are 20.6 GiB under 20 Mb against 36.2 GiB over
+    80 Mb, so it was not flat and the model needed a size term."""
     common = (RULES / "common.smk").read_text()
-    assert "MB_PER_BATCH_UNIT = 1315" in common
-    assert "20.55 GiB" in common
-    # The limitation of a single data point must travel with the number.
-    assert "one data point cannot separate" in common
+    assert "MB_PER_BATCH_UNIT = 1098" in common
+    assert "MB_PER_CHUNK_MB = 218" in common
+    # The saturation that made the wrong model look right must be recorded, or
+    # someone reading 89 Mb and 142 Mb as equal will re-derive "flat".
+    assert "saturation, not flatness" in common
+    # And the remaining unknown must travel with it.
+    assert "only one batch_size has been measured" in common
+
+
+def test_chunk_cost_is_separate_from_batch_cost():
+    """They answer to different dials: batch_size cannot reduce the per-chunk
+    charge, only a smaller chunk can. Collapsing them hides that."""
+    common = (RULES / "common.smk").read_text()
+    assert "def chunk_mem_mb()" in common
+
+
+def test_one_definition_of_predicted_peak():
+    """The search and the declaration were briefly two expressions with
+    different margins, so a 12 GB budget chose batch 4 and then refused its own
+    choice. One function, used by both."""
+    common = (RULES / "common.smk").read_text()
+    assert "def predicted_peak_mb(" in common
+    assert 'MEM_MODEL["predict_chunk"]["base_mb"] = predicted_peak_mb(BATCH_SIZE)' in common
+    assert "if predicted_peak_mb(configured) <= budget:" in common
+    assert "while predicted_peak_mb(probe) <= budget:" in common
+
+
+@pytest.mark.skipif(_snakemake_binary() is None, reason="snakemake not installed")
+@pytest.mark.parametrize("budget", [12000, 14000, 20000])
+def test_a_chosen_batch_size_always_fits_its_own_budget(budget):
+    """The regression this guards: choosing a batch size the preflight check
+    then rejects, which leaves the run dead with two messages that contradict
+    each other."""
+    import subprocess
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        [_snakemake_binary(), "-n", "-s", "workflow/Snakefile", "-d", ".",
+         "--profile", "config/profiles/gaming", "--resources", f"mem_mb={budget}"],
+        cwd=root, capture_output=True, text=True, timeout=300)
+    combined = result.stdout + result.stderr
+    assert result.returncode == 0, combined[-2000:]
+    assert "expected to exceed" not in combined
+
+
+def test_impossible_budget_names_the_chunk_as_the_lever():
+    """The earlier message told the user to get a bigger machine. Often the real
+    fix is a smaller chunk, which costs only time."""
+    common = (RULES / "common.smk").read_text()
+    assert "chunk_bases" in common.split("cannot hold even batch_size=1")[1][:400]

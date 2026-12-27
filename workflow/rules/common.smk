@@ -293,16 +293,59 @@ MEM_MODEL = {
 }
 
 
-# Peak memory per unit of batch_size, in MB. Derived from ONE measurement:
-# 21044 MB at batch_size=16 and seq_len=100080, so 21044/16 = 1315.
+# Peak memory, from NINE measured genomes spanning 15 to 142 Mb.
 #
-# HONEST LIMITATION: one data point cannot separate a fixed overhead from the
-# per-batch cost. This treats the whole figure as proportional to batch_size,
-# which must OVERSTATE the saving from a smaller batch (any fixed overhead does
-# not shrink). That is the safe direction to be wrong in — it reserves more than
-# needed rather than less — but the second measurement at a different batch_size
-# should replace this with a real intercept and slope.
-MB_PER_BATCH_UNIT = 1315
+# Least squares over the genomes under 100 Mb gives
+#       peak ~= 17.2 GiB + 218 MB per Mb of sequence in the group
+# with residuals from -1.8 to +2.8 GiB, which track sequence structure rather
+# than size (a 34 Mb genome used less than a 33 Mb one).
+#
+# THE EARLIER MODEL WAS WRONG, and wrong in an instructive way. It said peak was
+# flat in assembly size. Measured: 20.6 GiB average under 20 Mb against 36.2 GiB
+# average over 80 Mb. Not flat at all.
+#
+# It also APPEARED to be confirmed, because 142 Mb (35.9 GiB) came in no higher
+# than 89 Mb (36.5 GiB). That is saturation, not flatness: the bare runs used
+# upstream's default --group_size_limit of 100 Mb, so a genome below that is one
+# group and the peak tracks its size, while 142 Mb becomes two groups and the
+# peak is set by the group. Exactly what upstream's help means by "reducing this
+# value will reduce CPU memory usage".
+#
+# Our pipeline chunks at 20 Mb, so OUR per-job peak really is flat in assembly
+# size — but because the chunk is capped, not because the tool behaves that way.
+# The original claim was right about our pipeline for the wrong reason, and
+# would have been badly wrong for anyone running the tool directly.
+MB_PER_BATCH_UNIT = 1098   # 17575 MB intercept / batch_size 16
+MB_PER_CHUNK_MB = 218      # slope, per Mb of sequence held in one group
+
+# Still unseparated: only one batch_size has been measured, so the intercept is
+# attributed entirely to batch_size * seq_len. A second measurement at another
+# batch_size is what would confirm that split.
+
+
+def chunk_mem_mb():
+    """The size-dependent part of inference memory, per chunk.
+
+    Separate from the batch term because the two respond to different dials:
+    batch_size cannot reduce this, only a smaller chunk can.
+    """
+    chunk_bases = config["predictors"]["tiberius"].get("chunk_bases", 20_000_000)
+    return (chunk_bases / 1_000_000.0) * MB_PER_CHUNK_MB
+
+
+def predicted_peak_mb(batch_size):
+    """Predicted peak for one inference job, in MB. ONE definition, used both to
+    choose the batch size and to declare the rule's memory.
+
+    They were briefly two expressions, and they disagreed: the search approved a
+    batch size using one margin while the rule declared its memory with another,
+    so a 12 GB budget picked batch 4 and then refused its own choice. Any change
+    to the margin has to happen here or the same split comes back.
+
+    The margin covers the measured residual spread (-1.8 to +2.8 GiB), which
+    tracks sequence structure rather than size.
+    """
+    return int((batch_size * MB_PER_BATCH_UNIT + chunk_mem_mb()) * 1.1 + 2800)
 
 
 def resolve_batch_size():
@@ -334,29 +377,39 @@ def resolve_batch_size():
     if not isinstance(budget, (int, float)) or budget <= 0:
         return configured
 
-    # Leave a tenth of the budget for everything that is not the tensor arena.
-    usable = budget * 0.9
-    fitting = int(usable // MB_PER_BATCH_UNIT)
-    if fitting >= configured:
+    if predicted_peak_mb(configured) <= budget:
         return configured
+
+    # Largest power of two that fits. Powers of two only: other batch shapes buy
+    # nothing and make the measured series harder to compare.
+    candidate = 0
+    probe = 1
+    while predicted_peak_mb(probe) <= budget:
+        candidate = probe
+        probe *= 2
+    fitting = candidate
     # Powers of two only: batch shapes that are not powers of two buy nothing
     # and make the measured series harder to compare.
     if fitting < 1:
         raise WorkflowError(
-            f"the memory budget ({budget} MB) cannot hold even batch_size=1, "
-            f"which needs about {MB_PER_BATCH_UNIT} MB. This machine cannot run "
-            f"this model. Raise the budget or use a larger machine.")
+            f"the memory budget ({budget} MB) cannot hold even batch_size=1. "
+            f"One chunk of {config['predictors']['tiberius'].get('chunk_bases', 20_000_000)/1e6:.0f} Mb "
+            f"costs about {chunk_mem_mb():.0f} MB on its own, before any batch. "
+            f"Lower predictors.tiberius.chunk_bases, raise the budget, or use a "
+            f"larger machine.")
 
-    candidate = 1
-    while candidate * 2 <= fitting:
-        candidate *= 2
+    candidate = fitting
 
     _warn_once(
         f"batch-{candidate}",
         f"batch_size reduced from {configured} to {candidate} to fit a "
         f"{budget} MB budget. This trades speed for memory and is expected on a "
-        f"laptop; the prediction is unaffected. Peak memory scales with "
-        f"batch_size, so expect roughly {candidate * MB_PER_BATCH_UNIT} MB.")
+        f"laptop; the prediction is unaffected. Expect roughly "
+        f"{predicted_peak_mb(candidate)} MB peak "
+        f"({candidate * MB_PER_BATCH_UNIT} MB for the batch plus "
+        f"{int(chunk_mem_mb())} MB for a "
+        f"{config['predictors']['tiberius'].get('chunk_bases', 20_000_000)/1e6:.0f} Mb chunk, "
+        f"plus margin: {predicted_peak_mb(candidate)} MB declared).")
     return candidate
 
 
@@ -549,8 +602,7 @@ USE_GPU = _resolve_gpu()
 # the scheduler both reason about the batch size that will actually be used.
 BATCH_SIZE = resolve_batch_size()
 if BATCH_SIZE:
-    MEM_MODEL["predict_chunk"]["base_mb"] = int(
-        BATCH_SIZE * MB_PER_BATCH_UNIT * 1.05)
+    MEM_MODEL["predict_chunk"]["base_mb"] = predicted_peak_mb(BATCH_SIZE)
 
 
 # Runs last: preflight_memory() uses has_rnaseq and has_proteins, which are
