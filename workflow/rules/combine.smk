@@ -1,19 +1,21 @@
 """combine — tier 1 post-hoc combination.
 
-Stage 1 ships a pass-through only: the stage-1 gate is reproducing the ab
-initio baseline, and a combination rule written before the ruler exists cannot
-be measured. The real rule lands in stage 3.
-
-Open question carried in from the design doc: whether to reuse TSEBRA (which
-assumes AUGUSTUS output) or to follow what upstream's Paludamentum pipeline
-already does. Decide before writing this.
+A learned selection over candidate coding structures, not a weighted rule set:
+see workflow/scripts/combine.py and docs/combine.md. Without RNA-seq the rule
+passes the single prediction through, so a run with no evidence keeps producing
+exactly the ab initio annotation.
 """
 
 rule combine:
     input:
         unpack(combine_inputs),
     output:
-        gff = WORK / "{sample}" / "final.gff3",
+        gff     = WORK / "{sample}" / "final.gff3",
+        summary = WORK / "{sample}" / "combine_summary.json",
+    params:
+        # Only a long-read assembly is treated as full-length transcripts; a
+        # short-read assembly is not one sequenced molecule per transcript.
+        long_reads = lambda w: rna_read_type() == "long",
     resources:
         mem_mb = mem_mb("combine"),
     benchmark:

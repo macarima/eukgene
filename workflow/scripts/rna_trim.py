@@ -48,10 +48,14 @@ def resolve_paired(reads, read_type, configured="auto"):
     """True | False. Never inferred from the file count alone when it is set."""
     value = str(configured).lower()
     if value in ("true", "yes", "1"):
+        # One job handles one pair. The rule indexes into the sample's pairs, so
+        # anything but two files here means the rule and this script disagree
+        # about what a job is -- which would mis-pair reads silently.
         if len(reads) != 2:
             raise SystemExit(
-                f"rna.paired is true but {len(reads)} read file(s) were given. "
-                f"Paired-end needs exactly two."
+                f"rna.paired is true but this job was given {len(reads)} read "
+                f"file(s). A paired job takes exactly one pair; a sample with "
+                f"several pairs gets one job each."
             )
         return True
     if value in ("false", "no", "0"):
@@ -60,8 +64,8 @@ def resolve_paired(reads, read_type, configured="auto"):
         raise SystemExit(
             f"rna.paired is {configured!r}; expected true, false or auto."
         )
-    # auto: two short-read files is the overwhelmingly common paired layout,
-    # but it IS a guess, so the caller logs it.
+    # auto: a pair of short-read files is the overwhelmingly common layout, but
+    # it IS a guess, so the caller logs it.
     return read_type == "short" and len(reads) == 2
 
 

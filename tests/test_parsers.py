@@ -979,13 +979,42 @@ def test_single_end_trimming_never_drops_files(tmp_path):
         mod.resolve_io(bad_pair, paired=True)
 
 
-def test_align_input_has_one_trimmed_file_per_raw_file():
-    """The count must not shrink between raw and trimmed, or reads vanish."""
-    from pathlib import Path as P
-    smk = (P(__file__).resolve().parents[1] / "workflow" / "rules" / "rna_align.smk").read_text()
-    body = smk[smk.index("def _trimmed_reads("):smk.index("rule rna_trim_pe:")]
-    assert "len(raw)" in body, "single-end must yield one output per input file"
-    assert "else 1\n" not in body, "a fixed 1 here drops every file after the first"
+def test_every_read_file_reaches_an_alignment_job():
+    """No file may be left out between the sample table and the aligner.
+
+    The count, not the text of a rule: reads that vanish here produce a smaller
+    evidence set and never an error.
+    """
+    reads = _load_script("_reads.py")
+    three = ["a.fq", "b.fq", "c.fq"]
+    assert reads.parts(three, paired=False) == 1
+    assert reads.part_reads(three, False, 1, "w") == [
+        "w/trimmed.1.fq.gz", "w/trimmed.2.fq.gz", "w/trimmed.3.fq.gz"]
+
+    four = ["r1a.fq", "r2a.fq", "r1b.fq", "r2b.fq"]
+    assert reads.pairs(four) == [("r1a.fq", "r2a.fq"), ("r1b.fq", "r2b.fq")]
+    assert reads.parts(four, paired=True) == 2
+    assert reads.part_reads(four, True, 2, "w") == ["w/trimmed.pair2.1.fq.gz",
+                                                    "w/trimmed.pair2.2.fq.gz"]
+    assert reads.part_reads(four, True, 2) == ["r1b.fq", "r2b.fq"]
+    # Untrimmed long reads go to the aligner as they are.
+    assert reads.part_reads(["ont.fq"], False, 1) == ["ont.fq"]
+    assert reads.parts([], paired=False) == 0
+    # Every file of every job, together, is every file of the sample.
+    for files, paired in ((three, False), (four, True)):
+        seen = [f for part in range(1, reads.parts(files, paired) + 1)
+                for f in reads.part_reads(files, paired, part)]
+        assert sorted(seen) == sorted(files)
+
+
+def test_read_list_separator_tolerates_a_comma_in_a_path():
+    reads = _load_script("_reads.py")
+    assert reads.split_reads("a.fq|b.fq") == ["a.fq", "b.fq"]
+    assert reads.split_reads("a.fq,b.fq") == ["a.fq", "b.fq"]      # older tables
+    # A Windows folder may contain a comma; this is why the separator moved.
+    assert reads.split_reads(r"C:/data, run 1/a.fq|C:/data, run 1/b.fq") == [
+        "C:/data, run 1/a.fq", "C:/data, run 1/b.fq"]
+    assert reads.split_reads("") == [] and reads.split_reads(None) == []
 
 
 def test_omark_commands_match_upstreams_own_ci():

@@ -160,6 +160,58 @@ hardware:
   # Off, and unavailable, until that exists and is measured against the baseline.
   quantize_int8: false
 
+# ---------------------------------------------------------------- tier 1 combination
+#
+# RNA-seq evidence is reflected by a LEARNED SELECTOR over candidate structures,
+# not by a rule set: candidates from Tiberius and from the assembled transcripts
+# are scored by upstream's gradient-boosted tree model and the best one per locus
+# becomes the gene. See docs/combine.md.
+#
+# Without RNA-seq none of this runs and final.gff3 is the ab initio prediction,
+# unchanged.
+combine:
+  # Which of the vendored models to score with. The shipped default is
+  # upstream's full evidence model; its 23 protein and DIAMOND features are not
+  # computed here, which is a decision with a measured cost
+  # (resources/combiner/README.md), not an oversight.
+  classifier: resources/combiner/combiner_classifier_v1.json
+  # none | miniprot. Only `none` is implemented. With `miniprot` the protein
+  # feature group would be computed and those loci come back; the switch exists
+  # so that turning it on is a configuration change rather than surgery.
+  protein_evidence: none
+  # null = the model file's own thresholds. Do not tune these against agreement
+  # with another run: the locus threshold decides how many genes exist, and
+  # only a reference annotation can say whether a lower one is right.
+  t_locus: null
+  t_iso: null
+  # Spliced reads needed before a junction counts as supported, and read depth
+  # before a base counts as covered. Upstream's training defaults; the model was
+  # fitted to features computed with exactly these.
+  min_mult: 2
+  min_depth: 2
+  # Keep a locus the model would close when the reads alone settle it: a
+  # candidate with at least `introns` introns, EVERY one backed by reads, at
+  # least `cov` of its CDS covered, and a probability of at least `p`.
+  # Upstream's own rule, with its own values for cov and p; it ships off
+  # because upstream always has protein evidence, and this mode does not.
+  #
+  # It is on here for a reason that is measured, not assumed: a structure only
+  # the transcripts propose scores around 0.16, because in training that meant
+  # the ab initio tools disagreed with it, while in this mode it usually means
+  # the gene was missing from the prediction -- which is the case RNA-seq is
+  # for. Set introns to null to switch it off, which is also how to measure what
+  # it is worth.
+  rescue_rna:
+    introns: 1          # null = off. 1 means a single-exon gene is never rescued.
+    cov: 1.0
+    p: 0.10
+
+  # Shortest protein, in amino acids, that a transcript reading frame may encode
+  # to enter the candidate pool. TD2's convention, whose slot these candidates
+  # fill. Shorter real genes are not lost: Tiberius still predicts them, they
+  # just get no second opinion.
+  min_aa: 100
+
 # ---------------------------------------------------------------- masking
 #
 # Default OFF, Red still bundled so the user can switch it on. See

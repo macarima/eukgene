@@ -27,20 +27,46 @@ that does not fit the budget. A refusal up front is better than quietly degraded
 evidence.
 """
 
+import _reads  # noqa: E402  (workflow/scripts is on the path, see common.smk)
+
+READS_SEPARATOR = _reads.SEPARATOR
+
+
 def _raw_reads(wildcards):
-    return SAMPLE_TABLE[wildcards.sample]["rnaseq"].split(",")
+    return _reads.split_reads(SAMPLE_TABLE[wildcards.sample]["rnaseq"])
 
 
 def _reads_for(sample):
-    row = SAMPLE_TABLE[sample].get("rnaseq")
-    return row.split(",") if row else []
+    return _reads.split_reads(SAMPLE_TABLE[sample].get("rnaseq"))
 
 
-# Snakemake will not take a function for `output:`, and the number of trimmed
-# files depends on the layout, so paired and single end get a rule each. Each is
-# constrained to exactly the samples it serves -- the same approach io.smk uses
-# for genome.fa's two producers -- so no ambiguity can arise and the constraint
-# documents which samples are which.
+def _pairs_for(sample):
+    return _reads.pairs(_reads_for(sample))
+
+
+def _part_reads(wildcards):
+    """The read files one alignment job takes, trimmed when trimming is on."""
+    sample, part = wildcards.sample, int(wildcards.part)
+    reads = _reads_for(sample)
+    trimmed = (WORK / sample / "rna").as_posix() if rna_trimming_enabled() else None
+    return _reads.part_reads(reads, rna_is_paired(sample, reads), part, trimmed)
+
+
+def _parts_for(sample):
+    reads = _reads_for(sample)
+    return [str(i + 1) for i in range(_reads.parts(reads, rna_is_paired(sample, reads)))]
+
+
+def _part_bams(wildcards):
+    return [WORK / wildcards.sample / "rna" / f"part{p}.bam"
+            for p in _parts_for(wildcards.sample)]
+
+
+# Paired and single end get a rule each: Snakemake will not take a function for
+# `output:`, and the number of trimmed files depends on the layout. Each rule is
+# constrained to exactly the samples it serves -- as io.smk does for genome.fa's
+# two producers -- so no ambiguity can arise and the constraint documents which
+# samples are which.
 _PAIRED_SAMPLES = [
     s for s in SAMPLES
     if rna_trimming_enabled() and rna_is_paired(s, _reads_for(s))
@@ -52,40 +78,22 @@ _SINGLE_SAMPLES = [
 ]
 
 
-def _trimmed_reads(wildcards):
-    """What rna_align aligns: trimmed reads when trimming is on.
-
-    Trimming defaults ON for short reads. There was no trimming step at all
-    before, so adapter sequence went straight into the aligner -- which does not
-    fail loudly, it just yields junctions that are not real and transcript ends
-    that are wrong, and the combiner then trusts them.
-    """
-    raw = _raw_reads(wildcards)
-    if not rna_trimming_enabled():
-        return raw
-    # One trimmed file per input file. Returning fewer silently drops reads:
-    # that is the bug this replaced, where a sample with three single-end runs
-    # was aligned from the first one alone.
-    n = 2 if rna_is_paired(wildcards.sample, raw) else len(raw)
-    return [WORK / wildcards.sample / "rna" / f"trimmed.{i + 1}.fq.gz"
-            for i in range(n)]
-
-
 rule rna_trim_pe:
     input:
-        reads = _raw_reads,
+        reads = lambda w: list(_pairs_for(w.sample)[int(w.pair) - 1]),
     output:
-        reads = [WORK / "{sample}" / "rna" / "trimmed.1.fq.gz",
-                 WORK / "{sample}" / "rna" / "trimmed.2.fq.gz"],
-        json  = WORK / "{sample}" / "rna" / "fastp.json",
-        html  = WORK / "{sample}" / "rna" / "fastp.html",
+        reads = [WORK / "{sample}" / "rna" / "trimmed.pair{pair}.1.fq.gz",
+                 WORK / "{sample}" / "rna" / "trimmed.pair{pair}.2.fq.gz"],
+        json  = WORK / "{sample}" / "rna" / "fastp.pair{pair}.json",
+        html  = WORK / "{sample}" / "rna" / "fastp.pair{pair}.html",
     wildcard_constraints:
         sample = "|".join(_PAIRED_SAMPLES) if _PAIRED_SAMPLES else "^$",
+        pair = r"\d+",
     threads: 4
     benchmark:
-        WORK / "{sample}" / "benchmark" / "rna_trim.tsv",
+        WORK / "{sample}" / "benchmark" / "rna_trim.pair{pair}.tsv",
     log:
-        WORK / "{sample}" / "logs" / "rna_trim.log",
+        WORK / "{sample}" / "logs" / "rna_trim.pair{pair}.log",
     conda:
         "../envs/fastp.yaml"
     script:
@@ -119,20 +127,28 @@ rule rna_trim_se:
         "../scripts/rna_trim.py"
 
 
-rule rna_align:
+# One alignment per pair of files, then a merge. minimap2 takes a pair, not a
+# library: handing it four files at once makes them fragments of one read and
+# the reads beyond the shortest file are dropped with no error. Replicates are
+# ordinary, so this is the common case rather than an edge one.
+rule rna_align_part:
     input:
         fasta = genome,
-        reads = _trimmed_reads,
+        reads = _part_reads,
     output:
-        bam = WORK / "{sample}" / "rna" / "aligned.bam",
+        bam = temp(WORK / "{sample}" / "rna" / "part{part}.bam"),
+    wildcard_constraints:
+        part = r"\d+",
     threads: 8
     resources:
         mem_mb = mem_mb("rna_align"),
         peak_mem = 1,
     benchmark:
-        WORK / "{sample}" / "benchmark" / "rna_align.tsv",
+        # Named for the rule's memory model entry (rna_align), which is what
+        # these measurements correct; tests/test_memory_budget.py pairs them.
+        WORK / "{sample}" / "benchmark" / "rna_align_{part}.tsv",
     log:
-        WORK / "{sample}" / "logs" / "rna_align.log",
+        WORK / "{sample}" / "logs" / "rna_align_part{part}.log",
     conda:
         "../envs/minimap2.yaml"
     params:
@@ -143,3 +159,28 @@ rule rna_align:
         paired = lambda w: rna_is_paired(w.sample, _raw_reads(w)),
     script:
         "../scripts/rna_align.py"
+
+
+rule rna_align:
+    """Merge the per-pair alignments and index them.
+
+    The index is a declared output, not a side effect of the aligner: the GUI
+    shows the reads beside the annotation in its genome browser, and a missing
+    .bai there is a broken result screen rather than a failed rule.
+    """
+    input:
+        parts = _part_bams,
+    output:
+        bam = WORK / "{sample}" / "rna" / "aligned.bam",
+        bai = WORK / "{sample}" / "rna" / "aligned.bam.bai",
+    threads: 4
+    resources:
+        mem_mb = mem_mb("rna_assemble"),
+    benchmark:
+        WORK / "{sample}" / "benchmark" / "rna_align_merge.tsv",
+    log:
+        WORK / "{sample}" / "logs" / "rna_align_merge.log",
+    conda:
+        "../envs/minimap2.yaml"
+    script:
+        "../scripts/rna_merge.py"

@@ -538,17 +538,32 @@ def load_classifier(path):
     return clf
 
 
-def required_features(clf, available):
-    """The model's features we cannot compute. Refusing is the point.
+# What features() computes from the structures and the RNA-seq evidence. Named
+# explicitly rather than inferred from a sample vector, because NaN is a
+# LEGITIMATE value per candidate -- a single-exon model has no intron, so its
+# rna_frac is missing and nothing is wrong. "We never compute this at all" is a
+# different statement, and only the second one is a reason to refuse a model.
+# tests/test_combine_core.py keeps this list and the code in step.
+STRUCTURE_FEATURES = (
+    "by_tiberius", "by_vipsania", "by_drusilla", "by_td2", "ntools", "dt",
+    "base_tier", "n_cds_exons", "cds_len", "log_cds_len", "n_introns",
+    "rna_frac", "rna_cov", "tool_intron_frac", "novel_introns", "novel_rna_frac",
+    "log_mult", "cl_n", "cl_maxtier", "tier_gap", "cl_max_ntools", "ntools_gap",
+    "len_rel_cluster", "log_mult_rel", "rna_frac_rel",
+)
 
-    Handing a model NaN for a whole group of features it was trained to split on
-    does not degrade gracefully: NaN meant "this candidate has no protein hit",
-    not "no protein search was run", so every candidate would be scored as the
-    worst case and whole loci would drop out. Measured on the vendored model:
-    protein and DIAMOND features account for 36% of its split nodes.
+
+def required_features(clf):
+    """The model's features this pipeline does not compute at all.
+
+    Handing a model NaN for a whole group it was trained to split on does not
+    degrade gracefully: in training NaN meant "this candidate has no protein
+    hit", not "no protein search was run", so every candidate is scored as the
+    worst case and whole loci drop out. Measured on the vendored model: protein
+    and DIAMOND features are 36% of its split nodes, and blanking them costs
+    about 5% of the loci.
     """
-    return [name for name in clf["features"] if name not in available
-            or _isnan(available[name])]
+    return [name for name in clf["features"] if name not in STRUCTURE_FEATURES]
 
 
 def predict(clf, feature_dicts):
@@ -594,20 +609,56 @@ def chain_adjust(p, support, full=CHAIN_LOGIT_FULL, partial=CHAIN_LOGIT_PARTIAL)
     return 1.0 / (1.0 + math.exp(-(math.log(q / (1 - q)) + weight)))
 
 
-def select(structures, probabilities, t_locus, t_iso):
-    """Mark each structure kept or not. Per locus: the best P becomes the gene if
-    it reaches t_locus, the rest become isoforms at t_iso."""
+def rna_rescuable(structure, min_introns, min_cov, min_p):
+    """Whether the reads alone are enough to keep a locus the model would close.
+
+    Upstream's own rule, with its own defaults: at least `min_introns` introns,
+    EVERY one of them backed by reads, at least `min_cov` of the CDS covered,
+    and a probability of at least `min_p`. Missing evidence never qualifies --
+    a run without junctions or without a depth track rescues nothing, rather
+    than rescuing everything.
+
+    Why it matters here more than upstream: a structure only the transcripts
+    propose scores low, because in training that meant the ab initio tools
+    disagreed with it. In this mode it often means the gene was simply missing
+    from the prediction, which is the case RNA-seq exists to catch.
+    """
+    if min_introns is None:
+        return False
+    fraction, coverage = structure["rna_frac"], structure["rna_cov"]
+    if len(structure["segs"]) - 1 < min_introns:
+        return False
+    if fraction in ("", None) or coverage in ("", None):
+        return False
+    return fraction >= 1.0 and coverage >= min_cov and structure["p"] >= min_p
+
+
+def select(structures, probabilities, t_locus, t_iso, rescue=None):
+    """Mark each structure kept or not.
+
+    Per locus: the best P becomes the gene if it reaches t_locus, the rest
+    become isoforms at t_iso. A locus below the threshold is still kept when a
+    candidate qualifies for the RNA-seq rescue, and that candidate becomes the
+    gene -- `rescue` is (min_introns, min_cov, min_p), or None to disable.
+    """
     for structure, p in zip(structures, probabilities):
         structure["p"] = float(p)
     for members in by_cluster(structures).values():
         members.sort(key=lambda s: (-s["p"], s["_ix"]))
-        open_locus = members[0]["p"] >= t_locus
+        open_locus, rescued = members[0]["p"] >= t_locus, False
+        if not open_locus and rescue is not None:
+            candidate = next((s for s in members if rna_rescuable(s, *rescue)), None)
+            if candidate is not None:
+                members.remove(candidate)
+                members.insert(0, candidate)
+                open_locus = rescued = True
         for rank, structure in enumerate(members):
             structure["rank"] = rank + 1
             if not open_locus:
                 structure["keep"], structure["why"] = False, "locus_below_threshold"
             elif rank == 0:
-                structure["keep"], structure["why"] = True, "primary"
+                structure["keep"] = True
+                structure["why"] = "primary_rna_rescue" if rescued else "primary"
             elif structure["p"] >= t_iso:
                 structure["keep"], structure["why"] = True, "isoform"
             else:

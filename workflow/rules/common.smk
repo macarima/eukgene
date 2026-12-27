@@ -389,6 +389,10 @@ MEM_MODEL = {
     "predict_chunk":  {"base_mb": 22000, "per_gb_mb": 0},
     "predict_gather": {"base_mb": 1000, "per_gb_mb": 500},
     "combine":        {"base_mb": 1000, "per_gb_mb": 500},
+    # Holds the junction table and the depth runs, both proportional to the
+    # transcribed part of the genome rather than to the genome.
+    "rna_evidence":   {"base_mb": 1000, "per_gb_mb": 2000},
+    "transcript_orfs": {"base_mb": 1000, "per_gb_mb": 1000},
     "compleasm_protein": {"base_mb": 4000, "per_gb_mb": 0},
     "compleasm_genome":  {"base_mb": 4000, "per_gb_mb": 0},
     "omark":          {"base_mb": 4000, "per_gb_mb": 0},
@@ -818,7 +822,9 @@ def rna_is_paired(sample, reads):
         raise WorkflowError(
             f"rna.paired is {value!r}; expected true, false or auto."
         )
-    return rna_read_type() == "short" and len(reads) == 2
+    # An even number of short-read files is the paired layout: R1|R2 for one
+    # run, R1|R2|R1|R2 for two. An odd number cannot be paired at all.
+    return rna_read_type() == "short" and len(reads) >= 2 and len(reads) % 2 == 0
 
 
 def rna_trimming_enabled():
@@ -943,13 +949,14 @@ def active_rules():
     """
     rules = ["predict_chunk", "predict_gather", "combine", "split_genome"]
     if any(has_rnaseq(s) for s in SAMPLES):
-        rules += ["rna_align", "rna_assemble"]
+        rules += ["rna_align", "rna_assemble", "rna_evidence", "transcript_orfs"]
     if any(has_proteins(s) for s in SAMPLES):
         rules.append("prot_align")
     if config["mask"]["enabled"] and config["mask"]["engine"] == "red":
         rules.append("mask_red")
+    rules.append("extract_proteins")   # gffread, also on the annotation-only path
     if config["evaluate"]["gffcompare"]:
-        rules += ["gffcompare", "prepare_reference", "extract_proteins"]
+        rules += ["gffcompare", "prepare_reference"]
     if config["evaluate"]["compleasm"]:
         rules.append("compleasm")
     if config["evaluate"]["omark"]:
@@ -1032,6 +1039,12 @@ def combine_inputs(wildcards):
     }
     if has_rnaseq(wildcards.sample):
         out["transcripts"] = WORK / wildcards.sample / "rna" / "stringtie.gtf"
+        # The selector reads read-level junction support and depth, and needs a
+        # second candidate source to have anything to select between.
+        out["transcript_orfs"] = WORK / wildcards.sample / "rna" / "transcript_orfs.gff3"
+        out["hints_rna"] = WORK / wildcards.sample / "rna" / "introns.hints.tsv"
+        out["coverage"] = WORK / wildcards.sample / "rna" / "coverage.bg"
+        out["fasta"] = genome(wildcards)
     if has_proteins(wildcards.sample):
         out["hints"] = WORK / wildcards.sample / "prot" / "miniprot.gff"
     return out
