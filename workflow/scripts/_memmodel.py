@@ -92,6 +92,32 @@ MIN_GROUP_MB = 5
 # seq_len, so another window must be scaled rather than assumed equivalent.
 REFERENCE_SEQ_LEN = 100_080
 
+# NATIVE WINDOWS WANTS THE OPPOSITE BATCH SIZE, and that is measured, not a
+# guess. Everything above was fitted under Linux/WSL, where a larger batch is
+# faster: batch 16 took 4:52 against batch 4's 8:35 on the same genome. On
+# native Windows CPU the ordering reverses, on a real-size chunk (4.94 Mb):
+#
+#       batch 16   419 s   7.3 GiB
+#       batch  8   150 s   4.0 GiB
+#       batch  4   134 s   2.5 GiB      <- fastest AND smallest
+#       (WSL 16     83 s  10.9 GiB, for scale)
+#
+# Above roughly batch 12 the work stops spreading over cores -- 2.9 of 32
+# threads busy at batch 16 against 12.0 at batch 4. Thread counts, power plan
+# and oneDNN were each ruled out; the cause is not known. The predicted
+# coordinates are identical at every batch size on both platforms, so this
+# trades speed and memory only, never the result.
+#
+# Hence a CEILING rather than a different fit. resolve_batch_size() searches
+# for the LARGEST batch that fits memory, which is right where bigger is
+# faster and actively wrong here.
+MAX_BATCH_SIZE_NATIVE_WINDOWS = 4
+
+
+def max_batch_size(native_windows):
+    """Largest batch size worth using on this platform, or None for no limit."""
+    return MAX_BATCH_SIZE_NATIVE_WINDOWS if native_windows else None
+
 
 def group_cost_mb(group_mb):
     """Memory attributable to holding group_mb of padded sequence in one group."""
