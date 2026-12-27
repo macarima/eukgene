@@ -866,3 +866,49 @@ def test_rna_trim_refuses_to_run_on_long_reads(tmp_path):
     with pytest.raises(SystemExit) as exc:
         mod.main(fake)
     assert "short reads" in str(exc.value)
+
+
+def test_single_end_trimming_never_drops_files(tmp_path):
+    """An earlier version passed only reads[0] to fastp and discarded the rest
+    with no error, so a sample with three single-end runs was aligned from one.
+
+    Single-end is now one job per file, so the script must refuse a whole list
+    rather than quietly trim its head.
+    """
+    import types
+    mod = _trim()
+
+    # the per-file shape works
+    single = types.SimpleNamespace(
+        input=types.SimpleNamespace(read="r3.fq"),
+        output=types.SimpleNamespace(read="t3.fq.gz"),
+    )
+    reads, outs = mod.resolve_io(single, paired=False)
+    assert [str(x) for x in reads] == ["r3.fq"]
+    assert [str(x) for x in outs] == ["t3.fq.gz"]
+
+    # a list handed to the single-end path must raise, not silently take [0]
+    listish = types.SimpleNamespace(
+        input=types.SimpleNamespace(reads=["a.fq", "b.fq", "c.fq"]),
+        output=types.SimpleNamespace(reads=["ta.fq.gz"]),
+    )
+    with pytest.raises(SystemExit) as exc:
+        mod.resolve_io(listish, paired=False)
+    assert "one job per file" in str(exc.value) or "drop" in str(exc.value)
+
+    # and paired still demands exactly two in and two out
+    bad_pair = types.SimpleNamespace(
+        input=types.SimpleNamespace(reads=["a.fq", "b.fq", "c.fq"]),
+        output=types.SimpleNamespace(reads=["ta.fq.gz", "tb.fq.gz"]),
+    )
+    with pytest.raises(SystemExit):
+        mod.resolve_io(bad_pair, paired=True)
+
+
+def test_align_input_has_one_trimmed_file_per_raw_file():
+    """The count must not shrink between raw and trimmed, or reads vanish."""
+    from pathlib import Path as P
+    smk = (P(__file__).resolve().parents[1] / "workflow" / "rules" / "rna_align.smk").read_text()
+    body = smk[smk.index("def _trimmed_reads("):smk.index("rule rna_trim_pe:")]
+    assert "len(raw)" in body, "single-end must yield one output per input file"
+    assert "else 1\n" not in body, "a fixed 1 here drops every file after the first"

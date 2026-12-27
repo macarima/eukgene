@@ -111,13 +111,37 @@ def summarise(json_report):
     )
 
 
-def main(snakemake):
-    reads = [Path(p) for p in snakemake.input.reads]
-    outputs = [Path(p) for p in snakemake.output.reads]
-    json_report = Path(snakemake.output.json)
-    html_report = Path(snakemake.output.html)
-    threads = int(snakemake.threads or 1)
+def resolve_io(snakemake, paired):
+    """The read files in and out, per layout.
 
+    Paired jobs handle a pair. Single-end jobs handle ONE file each, indexed by
+    the rule's wildcard -- an earlier version took the whole read list and
+    passed only reads[0] to fastp, silently discarding every other file, so a
+    sample with three runs was aligned from one of them.
+    """
+    if paired:
+        reads = [Path(p) for p in snakemake.input.reads]
+        outputs = [Path(p) for p in snakemake.output.reads]
+        if len(reads) != 2 or len(outputs) != 2:
+            raise SystemExit(
+                f"paired trimming needs two reads in and two out; got "
+                f"{len(reads)} and {len(outputs)}."
+            )
+        return reads, outputs
+
+    read = getattr(snakemake.input, "read", None)
+    out = getattr(snakemake.output, "read", None)
+    if read is None or out is None:
+        raise SystemExit(
+            "single-end trimming expects one `read` in and one `read` out, one "
+            "job per file. A rule passing the whole list here would trim only "
+            "the first file and drop the rest without an error."
+        )
+    return [Path(str(read))], [Path(str(out))]
+
+
+def main(snakemake):
+    threads = int(snakemake.threads or 1)
     rna = snakemake.config.get("rna", {})
     read_type = str(rna.get("read_type", "long")).lower()
 
@@ -130,19 +154,19 @@ def main(snakemake):
             f"been in the DAG."
         )
 
-    paired = resolve_paired(reads, read_type, rna.get("paired", "auto"))
-    if str(rna.get("paired", "auto")).lower() == "auto":
-        print(f"rna.paired=auto resolved to paired={paired} from "
-              f"{len(reads)} short-read file(s). Set rna.paired explicitly if "
-              f"that is wrong.", file=sys.stderr)
+    paired = hasattr(snakemake.input, "reads")
+    reads, outputs = resolve_io(snakemake, paired)
+    if paired:
+        paired = resolve_paired(reads, read_type, rna.get("paired", "auto"))
+        if str(rna.get("paired", "auto")).lower() == "auto":
+            print(f"rna.paired=auto resolved to paired={paired} from "
+                  f"{len(reads)} short-read file(s). Set rna.paired explicitly "
+                  f"if that is wrong.", file=sys.stderr)
 
-    if paired and len(outputs) < 2:
-        raise SystemExit(
-            "paired input needs two output files; the rule declared "
-            f"{len(outputs)}."
-        )
-
+    json_report = Path(snakemake.output.json)
+    html_report = Path(snakemake.output.html)
     json_report.parent.mkdir(parents=True, exist_ok=True)
+
     command = build_command(reads, outputs, json_report, html_report, threads,
                             paired, rna.get("fastp_extra", ()))
     print("running:", " ".join(command), file=sys.stderr, flush=True)
@@ -152,7 +176,7 @@ def main(snakemake):
     except SystemExit as exc:
         raise SystemExit(f"{exc}\ncommand: {' '.join(command)}") from None
 
-    for path in outputs[: 2 if paired else 1]:
+    for path in outputs:
         if not path.exists():
             raise SystemExit(
                 f"fastp reported success but did not write {path}."
