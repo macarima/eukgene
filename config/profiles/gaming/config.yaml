@@ -12,7 +12,13 @@ resources:
   # the same time: those are the two memory peaks, and overlapping them makes
   # the machine meet their sum instead of the larger one. See PEAK_RULES.
   - peak_mem=1
-  - mem_mb=56000
+  # 44000, not 56000. Measured on the reference gaming desktop: a 64 GB host
+  # gives WSL2 ~31 GB by default (half), and even after .wslconfig raises it to
+  # 48 GB, budgeting 56 GB would overcommit a VM that does not have it. The
+  # usable budget on Windows is the WSL ALLOCATION, never the host's RAM.
+  # An earlier 56000 was derived from host RAM and would have overcommitted by
+  # 8 GB on exactly the machine this profile is named for.
+  - mem_mb=44000
   - gpu=1
 set-threads:
   - rna_align=12
