@@ -189,3 +189,33 @@ def test_an_empty_reference_is_an_error(tmp_path):
     ref.write_text("##gff-version 3\nchr1\tx\tgene\t1\t9\t.\t+\t.\tID=g\n")
     transcripts, cds = mod.collect_cds(ref)
     assert cds == {}
+
+
+# ---------------------------------------- which levels may fail the gate
+
+def test_gene_level_reports_but_does_not_gate(tmp_path):
+    """Measured across nine species: exon reproduces (7/9 within 1.5), intron
+    chain is at or below published in 6/6 fungi, gene is ABOVE in 8/9 (mean
+    +5.0). A genuine gain in gene-boundary accuracy cannot leave intron chains
+    uniformly worse, so the gene surplus is a counting difference. Gating on a
+    number whose definition we cannot reproduce would mean passing on an
+    unexplained surplus or failing on a deficit that is not ours.
+    """
+    mod = _load_script("compare_baseline.py")
+    src = (Path(__file__).resolve().parents[1] / "workflow" / "scripts"
+           / "compare_baseline.py").read_text()
+    assert 'GATING_LEVELS = ("exon",)' in src
+    assert 'REPORTED_LEVELS = ("gene",)' in src
+    # The reasoning has to travel with it, or someone restores gene gating.
+    assert "could not leave intron chains uniformly worse" in src
+    # And the product criterion must be distinguished from the reproduction one.
+    assert "within 3" in src and "BRAKER3" in src
+
+
+def test_a_large_gene_surplus_is_flagged_not_welcomed(tmp_path):
+    """Report-only must not mean invisible: being well above published is a
+    finding too."""
+    src = (Path(__file__).resolve().parents[1] / "workflow" / "scripts"
+           / "compare_baseline.py").read_text()
+    assert "report-only-drift" in src
+    assert "abs(delta) > tol" in src
