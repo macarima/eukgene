@@ -27,6 +27,10 @@ predictors:
     # Model config name as understood by `tiberius.py --model_cfg`.
     # "auto" lets clade-router pick from the clade call.
     model_cfg: auto
+    # Path to the Tiberius clone. There is no `tiberius` console script even
+    # after a correct `pip install .` (upstream declares no [project.scripts]),
+    # so the clone's tiberius.py is what actually runs. null searches ~/Tiberius.
+    home: null
     # NOTE: there is deliberately no `softmasking` key here. Whether the model
     # expects softmasking is a property of the model config itself, read from
     # resources/tiberius_model_cfg/, and it is reconciled against `mask.enabled`

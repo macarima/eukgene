@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+RULES = ROOT / "workflow" / "rules"
 
 
 def _load(name):
@@ -215,3 +216,76 @@ def test_manifest_round_trips(tmp_path):
     (tmp_path / "manifest.json").write_text(json.dumps(manifest))
     loaded = pg.read_manifest(tmp_path)
     assert [c["chunk"] for c in loaded["chunks"]] == [f"{i:04d}" for i in range(len(chunks))]
+
+
+# ------------------------------------------- lessons from the first real run
+#
+# Both of these were caught by running against the actual tool on real hardware,
+# after passing every test above. They are the reason "the structure is tested"
+# is not the same claim as "it works".
+
+def test_entrypoint_does_not_assume_a_console_script(tmp_path):
+    """MEASURED: `pip install .` on v2.1.0 creates NO `tiberius` command.
+
+    Upstream declares no [project.scripts], so the tool runs as
+    `python <clone>/tiberius.py`. The first version of this wrapper shelled out
+    to a bare `tiberius`, which would have failed on every chunk while telling
+    the user to install something already installed correctly.
+    """
+    pc = _load("predict_chunk.py")
+    home = tmp_path / "Tiberius"
+    home.mkdir()
+    (home / "tiberius.py").write_text("# stand-in\n")
+
+    entry = pc.resolve_entrypoint(tiberius_home=home, python="/usr/bin/python3")
+    assert entry == ["/usr/bin/python3", str(home / "tiberius.py")]
+
+    cmd = pc.build_command("g.fa", "o.gff3", "fungi", entrypoint=entry)
+    assert cmd[:2] == ["/usr/bin/python3", str(home / "tiberius.py")]
+    assert "--genome" in cmd
+
+
+def test_entrypoint_failure_names_the_real_cause(tmp_path):
+    """The old error blamed a missing install. The real cause is that a correct
+    install produces no console script, so the message must say that."""
+    pc = _load("predict_chunk.py")
+    with pytest.raises(SystemExit) as exc:
+        pc.resolve_entrypoint(tiberius_home=tmp_path / "nope")
+    message = str(exc.value)
+    assert "console script" in message
+    assert "tiberius.py" in message
+
+
+def test_out_path_keeps_a_recognised_extension():
+    """Confirmed against the real --help: every --out path must end in .gtf,
+    .gff or .gff3. A shorter output name would be rejected by the tool."""
+    pc = _load("predict_chunk.py")
+    cmd = pc.build_command("g.fa", "pred.gff3", "fungi")
+    out = cmd[cmd.index("--out") + 1]
+    assert out.endswith((".gtf", ".gff", ".gff3"))
+
+
+def test_blackwell_is_recorded_as_unsupported():
+    """MEASURED on an RTX 5080: TF reports no kernels for compute capability
+    12.0, the PTX fallback fails, and inference dies on the first Cast.
+
+    hardware.gpu: auto previously meant 'anything but false', which would have
+    handed every chunk to that GPU and failed the run after the environment was
+    built and the genomes downloaded. auto must VERIFY, not assume.
+    """
+    common = (RULES / "common.smk").read_text()
+    assert "UNSUPPORTED_COMPUTE_CAPABILITIES" in common
+    assert '"12.0"' in common
+    assert "_detect_compute_capability" in common
+    # The decision must be made once at load, not per job.
+    assert "USE_GPU = _resolve_gpu()" in common
+    assert "return backend, USE_GPU" in common
+    # And the evidence must travel with the code, so nobody "fixes" it back.
+    assert "CUDA_ERROR_INVALID_PTX" in common
+
+
+def test_cpu_path_disables_the_gpu_explicitly():
+    """TF auto-selects a visible GPU, so merely not asking for it is not enough:
+    on this machine that is exactly how the run would die."""
+    text = (ROOT / "workflow" / "scripts" / "predict_chunk.py").read_text()
+    assert 'CUDA_VISIBLE_DEVICES"] = "-1"' in text

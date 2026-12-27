@@ -157,6 +157,75 @@ def _reconcile_model(name):
     return name
 
 
+# Compute capabilities that the TensorFlow versions this fork allows do NOT ship
+# kernels for. MEASURED on an RTX 5080, not inferred. TensorFlow's own log:
+#
+#   TensorFlow was not built with CUDA kernel binaries compatible with
+#   compute capability 12.0. CUDA kernels will be jit-compiled from PTX
+#   'cuModuleLoadData(&module, data)' failed with 'CUDA_ERROR_INVALID_PTX'
+#
+# The PTX fallback fails too, so the GPU is not merely slow — the run dies, on
+# the first Cast, before the LSTM is even built. Root cause is the build, not the
+# card: TF 2.18-2.22 are built against CUDA 12.5 and Blackwell needs 12.8+. Only
+# a separate tensorflow-cuda13 variant would cover it, which is outside
+# Tiberius's `<2.21` pin.
+UNSUPPORTED_COMPUTE_CAPABILITIES = {"12.0"}
+
+
+def _detect_compute_capability():
+    """The GPU's compute capability via nvidia-smi, or None if unknowable."""
+    import subprocess
+    try:
+        out = subprocess.run(
+            ["nvidia-smi", "--query-gpu=compute_cap", "--format=csv,noheader"],
+            capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0:
+        return None
+    lines = out.stdout.strip().splitlines()
+    return lines[0].strip() if lines else None
+
+
+def _resolve_gpu():
+    """Decide whether to use the GPU, once, at workflow load.
+
+    `hardware.gpu: auto` used to mean "anything but false", which on this
+    hardware meant handing every chunk to a GPU that cannot run the graph: the
+    run would have died on chunk one with CUDA_ERROR_INVALID_PTX, after the
+    environment was built and the genomes downloaded. The design principle was
+    always "a GPU problem means a slower run, not a failed one"; `auto` not
+    checking anything is what broke it.
+
+    So `auto` now VERIFIES. An explicit `true` is still honoured as an override,
+    because someone testing a newer TensorFlow needs a way to say "try it
+    anyway", but it says so in the log.
+    """
+    setting = config["hardware"]["gpu"]
+
+    if setting is False:
+        return False
+    if setting is True:
+        _warn_once("gpu-forced",
+                   "hardware.gpu is explicitly true: not checking whether this "
+                   "GPU's compute capability is supported. If inference dies "
+                   "with CUDA_ERROR_INVALID_PTX, that is why.")
+        return True
+
+    capability = _detect_compute_capability()
+    if capability is None:
+        return False
+    if capability in UNSUPPORTED_COMPUTE_CAPABILITIES:
+        _warn_once(
+            f"gpu-unsupported-{capability}",
+            f"GPU found, but its compute capability {capability} has no kernels "
+            f"in any TensorFlow version this fork allows (2.17-2.20 build "
+            f"against CUDA 12.5; {capability} needs 12.8+). Falling back to CPU, "
+            f"which is correct and merely slower. See docs/hardware.md.")
+        return False
+    return True
+
+
 def inference_backend(wildcards=None):
     """The inference backend, with the GPU treated as optional.
 
@@ -174,7 +243,7 @@ def inference_backend(wildcards=None):
         raise WorkflowError(
             f"hardware.backend '{backend}' is not implemented. Tiberius has no "
             f"ONNX support upstream; see docs/fork.md.")
-    return backend, config["hardware"]["gpu"] is not False
+    return backend, USE_GPU
 
 
 def genome_mb(sample):
@@ -392,6 +461,12 @@ def combine_inputs(wildcards):
     if has_proteins(wildcards.sample):
         out["hints"] = WORK / wildcards.sample / "prot" / "miniprot.gff"
     return out
+
+
+# Resolved once rather than per job: nvidia-smi must not be shelled out to for
+# every chunk, and the decision has to be visible in a dry run rather than
+# discovered hours into a real one.
+USE_GPU = _resolve_gpu()
 
 
 # Runs last: preflight_memory() uses has_rnaseq and has_proteins, which are

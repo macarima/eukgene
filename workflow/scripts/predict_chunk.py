@@ -65,12 +65,54 @@ def group_size_limit_for(mem_mb):
     return max(10_000_000, int(mem_mb) * 10_000)
 
 
+def resolve_entrypoint(tiberius_home=None, python=None):
+    """How to invoke Tiberius, as an argv prefix.
+
+    MEASURED, not assumed: `pip install .` on v2.1.0 installs the package but
+    creates NO `tiberius` console script — pyproject declares no [project.scripts]
+    table. The tool is run as `python <clone>/tiberius.py`. An earlier version of
+    this wrapper shelled out to a bare `tiberius` and would have failed on every
+    chunk with "not on PATH", while telling the user to install something that
+    was in fact already installed correctly.
+
+    A console script is still preferred when one exists, in case upstream adds
+    one, so the check is ordered rather than hardcoded.
+    """
+    found = shutil.which("tiberius")
+    if found:
+        return [found]
+
+    python = python or sys.executable
+    candidates = []
+    if tiberius_home:
+        candidates.append(Path(tiberius_home).expanduser() / "tiberius.py")
+    candidates.append(Path.home() / "Tiberius" / "tiberius.py")
+
+    for candidate in candidates:
+        if candidate.is_file():
+            return [python, str(candidate)]
+
+    raise SystemExit(
+        "cannot find Tiberius. There is no `tiberius` console script even after "
+        "a correct install (upstream declares no [project.scripts]), so the "
+        "clone's tiberius.py is needed. Set predictors.tiberius.home in "
+        "config.yaml to the clone directory. Looked in: "
+        + ", ".join(str(c) for c in candidates))
+
+
 def build_command(
     genome, out_gff3, model_cfg, *, seq_len=None, batch_size=None,
     softmasking=True, mem_mb=None, id_prefix=None, threads=None,
+    entrypoint=None,
 ):
-    """Assemble the Tiberius invocation. Pure, so it can be tested."""
-    cmd = ["tiberius", "--genome", str(genome), "--out", str(out_gff3)]
+    """Assemble the Tiberius invocation. Pure, so it can be tested.
+
+    `--out` accepts several paths and each must end in .gtf, .gff or .gff3 —
+    confirmed against the real --help, and the reason this rule's output is
+    named .gff3 rather than anything shorter.
+    """
+    cmd = list(entrypoint or ["tiberius"])
+    cmd += ["--genome", str(genome), "--out", str(out_gff3)]
 
     if model_cfg:
         cmd += ["--model_cfg", str(model_cfg)]
@@ -102,11 +144,8 @@ def build_command(
 
 
 def main(snakemake):
-    if shutil.which("tiberius") is None:
-        raise SystemExit(
-            "tiberius is not on PATH. It is not installable from PyPI: clone the "
-            "pinned fork (see config/fork.yaml for the commit) and `pip install .` "
-            "into the workflow environment.")
+    entrypoint = resolve_entrypoint(
+        tiberius_home=snakemake.config["predictors"]["tiberius"].get("home"))
 
     out_gff3 = Path(snakemake.output.gff3)
     out_gff3.parent.mkdir(parents=True, exist_ok=True)
@@ -128,6 +167,7 @@ def main(snakemake):
         softmasking=snakemake.params.softmasking,
         mem_mb=snakemake.resources.get("mem_mb"),
         id_prefix=f"{snakemake.wildcards.sample}_c{snakemake.wildcards.chunk}_",
+        entrypoint=entrypoint,
     )
 
     env = dict(os.environ)

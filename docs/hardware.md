@@ -203,3 +203,66 @@ then trusts as fact. Some plant and amphibian genomes are that large, so this is
 reachable rather than theoretical. `rna_align` sizes `-I` to the assembly and
 lets the preflight check refuse the run if that does not fit the budget. A
 refusal up front beats quietly degraded evidence.
+
+
+## Blackwell (RTX 50-series) has no GPU acceleration here — measured
+
+On an RTX 5080 (compute capability 12.0), in WSL2 with the fork's pinned
+TensorFlow 2.20.0, a bidirectional LSTM forward pass on the GPU fails. The log
+is unambiguous:
+
+```
+TensorFlow was not built with CUDA kernel binaries compatible with
+compute capability 12.0. CUDA kernels will be jit-compiled from PTX
+'cuModuleLoadData(&module, data)' failed with 'CUDA_ERROR_INVALID_PTX'
+'cuModuleGetFunction(...)' failed with 'CUDA_ERROR_INVALID_HANDLE'
+InternalError: ... failed with 'CUDA_ERROR_INVALID_HANDLE' [Op:Cast]
+```
+
+It dies on a `Cast`, while the LSTM layer is still being built — the recurrent
+computation never starts. The PTX fallback that TensorFlow announces also fails,
+so this is not "slower", it is "does not run".
+
+The cause is the build, not the card. TensorFlow 2.18 through 2.22 are built
+against CUDA 12.5; CUDA 12.8 is the first toolkit with Blackwell support. Only a
+separate `tensorflow-cuda13` variant uses CUDA 13, and that is outside the
+`>=2.17,<2.21` range Tiberius pins. So every TensorFlow this fork may use lacks
+sm_120 kernels, and installing a CUDA toolkit cannot help: the missing kernels
+are inside the wheel.
+
+The same machine runs the identical graph correctly on CPU — forward pass,
+`tf.function` graph execution and gradients all check out.
+
+### What this changed in the code
+
+`hardware.gpu: auto` used to mean "anything that is not false". On this machine
+that would have handed every chunk to a GPU that cannot run the graph, and the
+run would have died on the first chunk — after the environment was built and the
+genomes downloaded. The design principle was always that a GPU problem means a
+slower run rather than a failed one; `auto` not checking anything is what broke
+it.
+
+`auto` now detects the compute capability and falls back to CPU when it is on the
+known-unsupported list, saying so in the log. An explicit `hardware.gpu: true`
+still forces the attempt, for testing a newer TensorFlow, and warns that it is
+doing so. The wrapper also sets `CUDA_VISIBLE_DEVICES=-1` on the CPU path,
+because TensorFlow will otherwise select a visible GPU on its own — not asking
+for the GPU is not the same as refusing it.
+
+### What this changes for the product
+
+The installer cannot reason about GPU vendor alone. "NVIDIA" is not the
+question; the compute capability is. Buyers of the newest, most expensive cards
+are the group most likely to see no acceleration, and the group most likely to
+read that as a bug rather than as a toolchain gap. The installer must say so
+plainly, next to the existing note that AMD and Intel GPUs get no acceleration.
+
+An honest summary of GPU support as it stands: NVIDIA up to Ada (compute
+capability ≤ 8.9) accelerates; Blackwell (12.0) does not; AMD and Intel do not.
+
+### Not yet established
+
+Whether NVIDIA's own NGC TensorFlow containers, which are a different build from
+the pip wheels, include sm_120 kernels. They may. They are Linux-only and would
+override the pinned TensorFlow version, so this belongs after the baseline gate
+rather than before it, and is recorded as a roadmap item rather than a plan.
