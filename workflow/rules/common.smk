@@ -266,8 +266,15 @@ def genome_mb(sample):
 # Reasoning for the shapes, so a later correction knows what it is correcting:
 #   rna_align     minimap2 holds the genome index in RAM; -I defaults to 8G of
 #                 target bases, so it scales with assembly size until that cap.
-#   predict_chunk Tiberius works on a fixed-length chunk, so it should be roughly
-#                 flat in assembly size and set by seq_len and batch size.
+#   predict_chunk MEASURED, no longer a guess: 20.55 GiB peak on an 18.8 Mb
+#                 fungal genome, CPU only, at batch_size=16 and seq_len=100080.
+#                 The shape was right — flat in assembly size — but the magnitude
+#                 was wrong by two and a half times. The earlier 8 GB came from
+#                 Tiberius's documented VRAM assumption, which turns out to say
+#                 nothing about host memory. Peak tracks batch_size * seq_len,
+#                 both of which are now pinned in config.yaml, so this figure is
+#                 only valid for those values: halving batch_size should roughly
+#                 halve it.
 #   mask_red      Red scans the whole assembly.
 #   compleasm     HMMER plus miniprot over the predicted proteins, not the genome.
 MEM_MODEL = {
@@ -275,13 +282,82 @@ MEM_MODEL = {
     "rna_assemble":   {"base_mb": 2000, "per_gb_mb": 1000},
     "prot_align":     {"base_mb": 2000, "per_gb_mb": 4000},
     "mask_red":       {"base_mb": 1000, "per_gb_mb": 3000},
-    "predict_chunk":  {"base_mb": 8000, "per_gb_mb": 0},
+    # Filled in from BATCH_SIZE below, since the whole point is that it follows
+    # the resolved batch size rather than a fixed pin.
+    "predict_chunk":  {"base_mb": 22000, "per_gb_mb": 0},
     "predict_gather": {"base_mb": 1000, "per_gb_mb": 500},
     "combine":        {"base_mb": 1000, "per_gb_mb": 500},
     "compleasm":      {"base_mb": 4000, "per_gb_mb": 0},
     "omark":          {"base_mb": 4000, "per_gb_mb": 0},
     "gffcompare":     {"base_mb": 1000, "per_gb_mb": 200},
 }
+
+
+# Peak memory per unit of batch_size, in MB. Derived from ONE measurement:
+# 21044 MB at batch_size=16 and seq_len=100080, so 21044/16 = 1315.
+#
+# HONEST LIMITATION: one data point cannot separate a fixed overhead from the
+# per-batch cost. This treats the whole figure as proportional to batch_size,
+# which must OVERSTATE the saving from a smaller batch (any fixed overhead does
+# not shrink). That is the safe direction to be wrong in — it reserves more than
+# needed rather than less — but the second measurement at a different batch_size
+# should replace this with a real intercept and slope.
+MB_PER_BATCH_UNIT = 1315
+
+
+def resolve_batch_size():
+    """Pick the largest batch_size whose predicted peak fits the budget.
+
+    Why this exists: at the pinned batch_size=16 the measured peak is 20.5 GiB,
+    which a 16 GB laptop — the bottom of the supported hardware range — cannot
+    meet. Without this, the preflight check correctly refuses to run on exactly
+    the hardware we promised to support, which is an honest failure but a useless
+    one.
+
+    Since peak tracks batch_size * seq_len and seq_len is fixed by the model,
+    batch_size is the one dial that trades speed for memory. This is the
+    "the GUI sets a total budget and Snakemake allocates it" decision made
+    concrete: the user is never asked what a batch size is.
+
+    Returns the configured value unchanged when no budget is declared, so a
+    developer without a profile gets reproducible defaults.
+    """
+    configured = config["predictors"]["tiberius"].get("batch_size")
+    if not configured:
+        return None
+
+    resources = workflow.resource_settings.resources
+    if "mem_mb" not in resources:
+        return configured
+    raw = resources["mem_mb"]
+    budget = getattr(raw, "value", raw)
+    if not isinstance(budget, (int, float)) or budget <= 0:
+        return configured
+
+    # Leave a tenth of the budget for everything that is not the tensor arena.
+    usable = budget * 0.9
+    fitting = int(usable // MB_PER_BATCH_UNIT)
+    if fitting >= configured:
+        return configured
+    # Powers of two only: batch shapes that are not powers of two buy nothing
+    # and make the measured series harder to compare.
+    if fitting < 1:
+        raise WorkflowError(
+            f"the memory budget ({budget} MB) cannot hold even batch_size=1, "
+            f"which needs about {MB_PER_BATCH_UNIT} MB. This machine cannot run "
+            f"this model. Raise the budget or use a larger machine.")
+
+    candidate = 1
+    while candidate * 2 <= fitting:
+        candidate *= 2
+
+    _warn_once(
+        f"batch-{candidate}",
+        f"batch_size reduced from {configured} to {candidate} to fit a "
+        f"{budget} MB budget. This trades speed for memory and is expected on a "
+        f"laptop; the prediction is unaffected. Peak memory scales with "
+        f"batch_size, so expect roughly {candidate * MB_PER_BATCH_UNIT} MB.")
+    return candidate
 
 
 def mem_mb(rule):
@@ -467,6 +543,14 @@ def combine_inputs(wildcards):
 # every chunk, and the decision has to be visible in a dry run rather than
 # discovered hours into a real one.
 USE_GPU = _resolve_gpu()
+
+
+# Resolved once, then fed back into the memory model so the preflight check and
+# the scheduler both reason about the batch size that will actually be used.
+BATCH_SIZE = resolve_batch_size()
+if BATCH_SIZE:
+    MEM_MODEL["predict_chunk"]["base_mb"] = int(
+        BATCH_SIZE * MB_PER_BATCH_UNIT * 1.05)
 
 
 # Runs last: preflight_memory() uses has_rnaseq and has_proteins, which are

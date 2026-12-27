@@ -36,7 +36,15 @@ predictors:
     # resources/tiberius_model_cfg/, and it is reconciled against `mask.enabled`
     # in one place (common.smk). A second copy here could disagree with both.
     # Inference chunk length; null means use the model config's default_seq_len.
-    seq_len: null
+    # PINNED, and not as a tuning choice. MEASURED: Tiberius reads the GPU's VRAM
+    # to auto-select batch_size EVEN WITH CUDA_VISIBLE_DEVICES=-1 — on the
+    # reference desktop it saw 15.92 GB and chose 16. So the same genome on two
+    # machines would get different batch sizes, different peak memory and
+    # different runtimes, which makes a reproduction unreproducible. Pinning both
+    # removes the machine from the result.
+    # seq_len must be divisible by 9 and by 2 (upstream check_seq_len); 100080 is.
+    seq_len: 100080
+    batch_size: 16
     # Scatter inference over sequences so CPU runs use more than one core.
     scatter_by: sequence
 

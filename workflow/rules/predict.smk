@@ -52,7 +52,7 @@ rule predict_chunk:
     params:
         model_cfg   = model_cfg,
         seq_len     = config["predictors"]["tiberius"]["seq_len"],
-        batch_size  = config["predictors"]["tiberius"].get("batch_size"),
+        batch_size  = BATCH_SIZE,
         backend     = inference_backend,
         # Taken from the resolved model, never from a config key of its own.
         # A third copy of this fact could disagree with the other two.

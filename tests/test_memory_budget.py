@@ -159,28 +159,105 @@ def _snakemake_binary():
 
 
 @pytest.mark.skipif(_snakemake_binary() is None, reason="snakemake not installed")
-def test_preflight_refuses_a_run_that_cannot_fit():
-    """With a budget below inference's floor, the run must not start."""
+def test_a_budget_below_the_floor_is_refused():
+    """Below the cost of batch_size=1 there is no configuration that fits, so
+    the run must be refused outright rather than attempted.
+
+    Note 6 GB is NOT such a budget any more: it scales down to batch_size=4 and
+    runs, which is the correct behaviour and the reason this test moved to a
+    genuinely impossible figure."""
+    import subprocess
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        [_snakemake_binary(), "-n", "-s", "workflow/Snakefile", "-d", ".",
+         "--profile", "config/profiles/laptop", "--resources", "mem_mb=1000"],
+        cwd=root, capture_output=True, text=True, timeout=300)
+    combined = result.stdout + result.stderr
+    assert result.returncode != 0, (
+        "1 GB cannot hold even batch_size=1, but the run was accepted")
+    assert "cannot hold even batch_size=1" in combined, combined[-1500:]
+
+
+@pytest.mark.skipif(_snakemake_binary() is None, reason="snakemake not installed")
+def test_a_tight_budget_scales_down_instead_of_failing():
+    """6 GB is too small for the pinned batch size but large enough to run."""
     import subprocess
     root = Path(__file__).resolve().parents[1]
     result = subprocess.run(
         [_snakemake_binary(), "-n", "-s", "workflow/Snakefile", "-d", ".",
          "--profile", "config/profiles/laptop", "--resources", "mem_mb=6000"],
         cwd=root, capture_output=True, text=True, timeout=300)
-    assert result.returncode != 0, (
-        "a 6 GB budget cannot hold inference's 8 GB floor, but the run was "
-        "accepted — the preflight guard is inert")
-    assert "expected to exceed the memory budget" in (result.stdout + result.stderr)
+    combined = result.stdout + result.stderr
+    assert result.returncode == 0, combined[-2000:]
+    assert "batch_size reduced from 16 to 4" in combined
 
 
 @pytest.mark.skipif(_snakemake_binary() is None, reason="snakemake not installed")
-def test_preflight_allows_a_run_that_fits():
-    """The guard must not be so eager that the normal run stops working."""
+@pytest.mark.parametrize("profile", ["laptop", "desktop", "gaming"])
+def test_preflight_allows_every_shipped_profile(profile):
+    """The guard must not refuse the hardware we promised to support.
+
+    This caught a real regression: once the measured 20.5 GiB peak replaced the
+    8 GB guess, the laptop profile refused to run at all. The fix was not to
+    loosen the guard but to let the budget choose the batch size, since peak
+    memory scales with it. A profile that cannot run is a product bug, so every
+    shipped profile is checked here.
+    """
+    import subprocess
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        [_snakemake_binary(), "-n", "-s", "workflow/Snakefile", "-d", ".",
+         "--profile", f"config/profiles/{profile}"],
+        cwd=root, capture_output=True, text=True, timeout=300)
+    combined = result.stdout + result.stderr
+    assert result.returncode == 0, combined[-2500:]
+    assert "expected to exceed" not in combined
+
+
+
+# ------------------------------------------- batch size follows the budget
+
+@pytest.mark.skipif(_snakemake_binary() is None, reason="snakemake not installed")
+def test_laptop_reduces_batch_size_rather_than_refusing():
+    """A 16 GB laptop cannot hold batch_size=16, so the budget must lower it."""
     import subprocess
     root = Path(__file__).resolve().parents[1]
     result = subprocess.run(
         [_snakemake_binary(), "-n", "-s", "workflow/Snakefile", "-d", ".",
          "--profile", "config/profiles/laptop"],
         cwd=root, capture_output=True, text=True, timeout=300)
-    assert result.returncode == 0, result.stdout[-2000:] + result.stderr[-2000:]
-    assert "expected to exceed" not in result.stdout
+    combined = result.stdout + result.stderr
+    assert "batch_size reduced from 16 to" in combined, combined[-1500:]
+
+
+@pytest.mark.skipif(_snakemake_binary() is None, reason="snakemake not installed")
+@pytest.mark.parametrize("profile", ["desktop", "gaming"])
+def test_roomy_profiles_keep_the_pinned_batch_size(profile):
+    """Reducing it where it fits would silently slow the run and, worse, change
+    the configuration a reproduction was measured under."""
+    import subprocess
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        [_snakemake_binary(), "-n", "-s", "workflow/Snakefile", "-d", ".",
+         "--profile", f"config/profiles/{profile}"],
+        cwd=root, capture_output=True, text=True, timeout=300)
+    assert "batch_size reduced" not in (result.stdout + result.stderr)
+
+
+def test_batch_size_is_pinned_in_config():
+    """MEASURED: Tiberius reads VRAM to pick batch_size even with
+    CUDA_VISIBLE_DEVICES=-1, so leaving it unset makes peak memory, runtime and
+    reproducibility depend on which GPU happens to be in the machine."""
+    text = (Path(__file__).resolve().parents[1] / "config" / "config.yaml").read_text()
+    assert "batch_size: 16" in text
+    assert "seq_len: 100080" in text
+    # seq_len must satisfy upstream's own constraint.
+    assert 100080 % 9 == 0 and 100080 % 2 == 0
+
+
+def test_measured_peak_is_recorded_not_the_old_guess():
+    common = (RULES / "common.smk").read_text()
+    assert "MB_PER_BATCH_UNIT = 1315" in common
+    assert "20.55 GiB" in common
+    # The limitation of a single data point must travel with the number.
+    assert "one data point cannot separate" in common

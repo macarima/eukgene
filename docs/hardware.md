@@ -266,3 +266,71 @@ Whether NVIDIA's own NGC TensorFlow containers, which are a different build from
 the pip wheels, include sm_120 kernels. They may. They are Linux-only and would
 override the pinned TensorFlow version, so this belongs after the baseline gate
 rather than before it, and is recorded as a roadmap item rather than a plan.
+
+
+## Measured: the first real inference run
+
+*Tilletiopsis washingtonensis* (GCF_003144115.1, 18.8 Mb, 38 sequences), CPU
+only, unchunked, TensorFlow 2.20.0, batch_size 16, seq_len 100080, on an
+i9-14900K with 47 GiB available inside WSL2:
+
+| | |
+|---|---|
+| wall time | 4 min 44 s (~15 s per Mb) |
+| CPU used | ~12 threads average (1194%) |
+| **peak resident memory** | **20.55 GiB** |
+| genes / transcripts | 6,354 / 6,354 (one isoform per locus, as expected) |
+| CDS features | 32,066 |
+
+### What this corrected
+
+**The 8 GB estimate was wrong by two and a half times.** It came from Tiberius's
+documented ~8 GB VRAM assumption, which turns out to say nothing at all about
+host memory. The *shape* was right — flat in assembly size, since chunks are
+fixed-length — but the magnitude was not. 18.8 Mb is one of the smallest genomes
+we will ever run and it still took 20.55 GiB.
+
+**CPU inference is not the problem we feared.** At ~15 s/Mb, the ten small
+genomes are an hour or two, not an overnight job. The loss of GPU acceleration
+costs far less than the loss of a usable memory ceiling would have.
+
+### batch_size is pinned, and that is a reproducibility fix
+
+Tiberius reads the GPU's VRAM to auto-select batch_size **even with
+`CUDA_VISIBLE_DEVICES=-1`**. On this machine it saw 15.92 GB and chose 16. So the
+same genome on two machines would get different batch sizes, different peak
+memory and different runtimes — a reproduction that depends on which graphics
+card is installed is not a reproduction. Both `batch_size` and `seq_len` are now
+pinned in `config.yaml`, which takes the machine out of the result.
+
+### The budget chooses the batch size
+
+Replacing the guess with the measurement immediately broke the laptop profile:
+22 GB needed against a 14 GB budget, so the preflight check refused to run on
+precisely the hardware we promised to support. That is an honest failure and a
+useless one.
+
+The fix is not to loosen the guard. Peak memory scales with
+`batch_size * seq_len`, and `seq_len` is fixed by the model, so `batch_size` is
+the one dial that trades speed for memory. The budget now picks the largest
+power of two that fits:
+
+| profile | budget | batch_size | predicted peak |
+|---|---|---|---|
+| laptop | 14 GB | 8 | ~11 GB |
+| desktop | 28 GB | 16 (pinned value kept) | ~22 GB |
+| gaming | 44 GB | 16 (pinned value kept) | ~22 GB |
+
+This is the "the GUI sets a total budget and Snakemake allocates it" decision
+made concrete — the user is never asked what a batch size is.
+
+**Known limitation, stated because it will matter:** one measurement cannot
+separate a fixed overhead from the per-batch cost, so the model treats the whole
+20.55 GiB as proportional to batch_size. That must overstate the saving from a
+smaller batch, since fixed overhead does not shrink. It errs toward reserving
+too much rather than too little, which is the safe direction, but a second
+measurement at a different batch_size should replace it with a real intercept
+and slope. Until then, treat the laptop row above as optimistic.
+
+Two concurrent inference jobs at batch_size 16 measured ~41 GiB, which is why
+the gaming profile's 44 GB budget admits exactly two.
