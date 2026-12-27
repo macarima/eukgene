@@ -250,7 +250,7 @@ def test_omark_commands_name_both_steps():
     assert "--db" in search and "--query" in search
     assert search[search.index("--nthreads") + 1] == "4"
 
-    run = om.build_omark_command("db.h5", "out.omamer", "outdir")
+    run = om.build_omark_command(hits="out.omamer", db="db.h5", outdir="outdir")
     assert run[0] == "omark"
     assert run[run.index("-d") + 1] == "db.h5"
 
@@ -913,3 +913,33 @@ def test_align_input_has_one_trimmed_file_per_raw_file():
     body = smk[smk.index("def _trimmed_reads("):smk.index("rule rna_trim_pe:")]
     assert "len(raw)" in body, "single-end must yield one output per input file"
     assert "else 1\n" not in body, "a fixed 1 here drops every file after the first"
+
+
+def test_omark_commands_match_upstreams_own_ci():
+    """Pinned to .github/workflows/run_example.yml in the OMArk repo, which is
+    stronger evidence than --help: it is the invocation upstream runs and then
+    diffs against example_data/*.sum.
+
+        omamer search --db LUCA.h5 --query <fasta> --out <omamer>
+        omark -f <omamer> -d LUCA.h5 -o output/
+
+    The hits file and the database are both paths, so swapping them raises
+    nothing and runs -- which is why build_omark_command is keyword-only.
+    """
+    mod = _load_script("run_omark.py")
+
+    search = mod.build_search_command("LUCA.h5", "q.fasta", "out.omamer")
+    assert search[:2] == ["omamer", "search"]
+    assert search[search.index("--db") + 1] == "LUCA.h5"
+    assert search[search.index("--query") + 1] == "q.fasta"
+    assert search[search.index("--out") + 1] == "out.omamer"
+
+    omark = mod.build_omark_command(hits="out.omamer", db="LUCA.h5",
+                                    outdir="outdir")
+    assert omark[0] == "omark"
+    assert omark[omark.index("-f") + 1] == "out.omamer", "-f takes the hits"
+    assert omark[omark.index("-d") + 1] == "LUCA.h5", "-d takes the database"
+    assert omark[omark.index("-o") + 1] == "outdir"
+
+    with pytest.raises(TypeError):
+        mod.build_omark_command("out.omamer", "LUCA.h5", "outdir")

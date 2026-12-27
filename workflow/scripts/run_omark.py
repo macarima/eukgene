@@ -69,7 +69,16 @@ def build_search_command(db, proteins, out_hits, threads=None):
     return cmd
 
 
-def build_omark_command(db, hits, outdir, isoforms=None):
+def build_omark_command(*, hits, db, outdir, isoforms=None):
+    """`omark -f <hits> -d <db> -o <outdir>`.
+
+    Keyword-only, and declared in the command's own order. The previous
+    signature was (db, hits, ...) -- the reverse of how the flags read -- and
+    while checking this file against upstream's CI I called it positionally
+    and handed it the database as the hits file. The production call was
+    correct; the signature simply invited the mistake, and two path arguments
+    of the same type mean a swap raises nothing and runs.
+    """
     cmd = ["omark", "-f", str(hits), "-d", str(db), "-o", str(outdir)]
     if isoforms:
         cmd += ["-i", str(isoforms)]
@@ -120,7 +129,7 @@ def main(snakemake):
             f"been verified against a real invocation; check `omamer search "
             f"--help` before assuming the database is at fault.")
 
-    run = build_omark_command(db, hits, outdir)
+    run = build_omark_command(hits=hits, db=db, outdir=outdir)
     print(f"$ {' '.join(run)}", file=sys.stderr)
     result = subprocess.run(run)
     if result.returncode != 0:
