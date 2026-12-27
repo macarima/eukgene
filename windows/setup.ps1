@@ -63,9 +63,6 @@ if (-not (Test-Path -LiteralPath "$home_\tiberius.py")) {
     Expand-Archive -LiteralPath $zip $Dir -Force
     Remove-Item -LiteralPath $zip
 }
-# ConvertTo-Json quotes the path and escapes its backslashes, which YAML reads too.
-$yaml = "predictors:`n  tiberius:`n    home: $(ConvertTo-Json $home_)`n"
-[IO.File]::WriteAllText("$Dir\local.yaml", $yaml)  # UTF-8 without a byte order mark
 
 # Its code runs from the folder, but it looks up its own version as a package.
 & $uv pip install --python $py --no-deps $home_; Check 'Installing Tiberius'
@@ -73,4 +70,6 @@ $yaml = "predictors:`n  tiberius:`n    home: $(ConvertTo-Json $home_)`n"
 $env:PYTHONUTF8 = '1'
 & $py "$home_\tiberius.py" --help | Out-Null; Check 'Starting Tiberius'
 & $py -c "import tensorflow, bricks2marble, hidten, snakemake; print('TensorFlow', tensorflow.__version__)"; Check 'The test import'
+# Last, so that it only exists when everything above worked.
+[IO.File]::WriteAllText("$Dir\tiberius.txt", $home_)
 Write-Host "Installed in $Dir"

@@ -313,6 +313,14 @@ def test_entrypoint_does_not_assume_a_console_script(tmp_path):
     assert "--genome" in cmd
 
 
+def test_entrypoint_from_the_windows_launcher(tmp_path, monkeypatch):
+    """Independent of any --configfile, which would replace the launcher's own."""
+    (tmp_path / "tiberius.py").write_text("# stand-in\n")
+    monkeypatch.setenv("TIBERIUS_HOME", str(tmp_path))
+    entry = _load("predict_chunk.py").resolve_entrypoint(python="py")
+    assert entry == ["py", str(tmp_path / "tiberius.py")]
+
+
 def test_entrypoint_failure_names_the_real_cause(tmp_path):
     """The old error blamed a missing install. The real cause is that a correct
     install produces no console script, so the message must say that."""

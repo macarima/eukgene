@@ -210,6 +210,8 @@ def resolve_entrypoint(tiberius_home=None, python=None):
     candidates = []
     if tiberius_home:
         candidates.append(Path(tiberius_home).expanduser() / "tiberius.py")
+    if os.environ.get("TIBERIUS_HOME"):  # set by windows/eukgene.ps1
+        candidates.append(Path(os.environ["TIBERIUS_HOME"]) / "tiberius.py")
     candidates.append(Path.home() / "Tiberius" / "tiberius.py")
 
     for candidate in candidates:
