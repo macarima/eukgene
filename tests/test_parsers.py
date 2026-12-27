@@ -651,3 +651,40 @@ def test_clade_router_model_names_exist_on_disk():
 
     missing = returnable - available
     assert not missing, f"router can return models with no model_cfg: {missing}"
+
+
+def test_compleasm_genome_rows_are_not_silently_dropped(tmp_path):
+    """`"compleasm" in parts` tests tuple membership, not substring.
+
+    So the directory "compleasm_genome" does not match it, and when the genome
+    rule was added its summaries fell through every branch and vanished from
+    the report. The two must also be prefixed apart: one scores our annotation
+    and the other the assembly, and averaging them would be meaningless.
+    """
+    import types
+    mod = _load_script("summarize_metrics.py")
+
+    work = tmp_path / "results" / "sampleA" / "eval"
+    body = ("## lineage: fungi_odb12\nS:90.00%, 900\nD:1.00%, 10\n"
+            "F:2.00%, 20\nI:1.00%, 10\nM:6.00%, 60\nN:1000\n")
+    (work / "compleasm").mkdir(parents=True)
+    (work / "compleasm" / "summary.txt").write_text(body)
+    (work / "compleasm_genome").mkdir(parents=True)
+    (work / "compleasm_genome" / "summary.txt").write_text(
+        body.replace("S:90.00%, 900", "S:97.00%, 970"))
+
+    out_tsv = tmp_path / "m.tsv"
+    fake = types.SimpleNamespace(
+        input=[str(work / "compleasm" / "summary.txt"),
+               str(work / "compleasm_genome" / "summary.txt")],
+        output=types.SimpleNamespace(tsv=str(out_tsv), json=str(tmp_path / "m.json")),
+    )
+    mod.main(fake)
+
+    header = out_tsv.read_text().splitlines()[0].split("\t")
+    assert "compleasm_single_copy" in header
+    assert "compleasm_genome_single_copy" in header, "the genome rows were dropped"
+
+    row = dict(zip(header, out_tsv.read_text().splitlines()[1].split("\t")))
+    assert float(row["compleasm_single_copy"]) == 90.0
+    assert float(row["compleasm_genome_single_copy"]) == 97.0

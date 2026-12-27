@@ -114,10 +114,40 @@ def main(snakemake):
             for level, vals in parse_gffcompare(p).items():
                 for k, v in vals.items():
                     row[f"{level}_{k}"] = v
+        elif "compleasm_genome" in parts:
+            # The assembly's completeness: the denominator, NOT our annotation's
+            # score. Prefixed apart so the two can never be read as one number.
+            # Matched BEFORE "compleasm" -- `in parts` tests tuple membership,
+            # so "compleasm" does not match the directory "compleasm_genome",
+            # and these rows were being silently dropped.
+            row.update({f"compleasm_genome_{k}": v
+                        for k, v in parse_compleasm(p).items()})
         elif "compleasm" in parts:
             row.update({f"compleasm_{k}": v for k, v in parse_compleasm(p).items()})
         elif "omark" in parts:
             row.update({f"omark_{k}": v for k, v in parse_omark(p).items()})
+
+    # Measured peak memory, next to the metrics. parse_benchmark and
+    # collect_peaks existed and were tested but nothing called them, so every
+    # peak figure in this project so far was read out of a benchmark TSV by
+    # hand. Given how many times the memory model has been refitted, the
+    # measurement belongs in the report the run produces.
+    benchmarks = getattr(snakemake.input, "benchmarks", None) or []
+    for path in map(Path, benchmarks):
+        parts = path.parts
+        try:
+            sample = parts[parts.index("benchmark") - 1]
+        except ValueError:
+            continue
+        peak = parse_benchmark(path)
+        if peak is None:
+            # A blank column, not a failed report: Snakemake may not populate
+            # max_rss on every platform, and a missing measurement must not
+            # take the metrics down with it.
+            continue
+        row = rows.setdefault(sample, {"sample": sample})
+        key = f"peak_mb_{path.stem}"
+        row[key] = max(peak, row.get(key, 0.0))
 
     cols = ["sample"] + sorted({k for r in rows.values() for k in r} - {"sample"})
     with open(snakemake.output.tsv, "w") as fh:
@@ -125,10 +155,6 @@ def main(snakemake):
         for sample in sorted(rows):
             fh.write("\t".join(str(rows[sample].get(c, "")) for c in cols) + "\n")
     Path(snakemake.output.json).write_text(json.dumps(rows, indent=2, sort_keys=True))
-
-
-if "snakemake" in globals():          # importable for tests, runs under Snakemake
-    main(snakemake)  # noqa: F821
 
 
 def parse_benchmark(path):
@@ -172,3 +198,9 @@ def collect_peaks(paths):
             continue
         peaks[rule] = max(peaks.get(rule, 0.0), value)
     return peaks
+
+
+if "snakemake" in globals():          # importable for tests, runs under Snakemake
+    # At the bottom, below every helper. It used to sit above parse_benchmark
+    # and collect_peaks, which worked only because main did not call them.
+    main(snakemake)  # noqa: F821

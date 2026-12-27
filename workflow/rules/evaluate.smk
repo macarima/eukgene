@@ -139,9 +139,24 @@ def _metric_inputs(wildcards):
     return out
 
 
+def _benchmark_inputs(wildcards):
+    """The benchmark TSVs Snakemake has written for rules that have run.
+
+    Not a hard dependency: these are ancillary: and listing them as required
+    inputs would make the report wait on rules the user switched off. They are
+    collected from disk, and a sample with none simply has blank peak columns.
+    """
+    out = []
+    for s in SAMPLES:
+        out.extend(sorted((WORK / s / "benchmark").glob("*.tsv"))
+                   if (WORK / s / "benchmark").is_dir() else [])
+    return out
+
+
 rule summarize_metrics:
     input:
         _metric_inputs,
+        benchmarks = _benchmark_inputs,
     output:
         tsv  = WORK / "report" / "metrics.tsv",
         json = WORK / "report" / "metrics.json",
