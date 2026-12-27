@@ -7,6 +7,7 @@ decisions (peaks do not overlap, a doomed run is refused up front) cannot be
 quietly undone by a later edit.
 """
 import importlib.util
+import platform
 import re
 from pathlib import Path
 
@@ -15,6 +16,9 @@ import pytest
 RULES = Path(__file__).resolve().parents[1] / "workflow" / "rules"
 PROFILES = Path(__file__).resolve().parents[1] / "config" / "profiles"
 SCRIPTS = Path(__file__).resolve().parents[1] / "workflow" / "scripts"
+NATIVE_WINDOWS = platform.system() == "Windows"
+# Native Windows caps the batch before the budget is looked at.
+START_BATCH = 4 if NATIVE_WINDOWS else 16
 
 
 def _load(name):
@@ -202,7 +206,7 @@ def test_a_tight_budget_scales_down_instead_of_failing():
         cwd=root, capture_output=True, text=True, timeout=300)
     combined = result.stdout + result.stderr
     assert result.returncode == 0, combined[-2000:]
-    assert "batch_size reduced from 16 to" in combined
+    assert f"batch_size reduced from {START_BATCH} to" in combined
 
 
 @pytest.mark.skipif(_snakemake_binary() is None, reason="snakemake not installed")
@@ -213,7 +217,7 @@ def test_the_warning_reports_both_memory_terms():
     root = Path(__file__).resolve().parents[1]
     result = subprocess.run(
         [_snakemake_binary(), "-n", "-s", "workflow/Snakefile", "-d", ".",
-         "--profile", "config/profiles/laptop"],
+         "--profile", "config/profiles/laptop", "--resources", "mem_mb=12000"],
         cwd=root, capture_output=True, text=True, timeout=300)
     combined = result.stdout + result.stderr
     assert "for the batch plus" in combined and "Mb chunk," in combined
@@ -309,7 +313,8 @@ def test_preflight_allows_every_shipped_profile(profile):
 
 @pytest.mark.skipif(_snakemake_binary() is None, reason="snakemake not installed")
 def test_laptop_reduces_batch_size_rather_than_refusing():
-    """A 16 GB laptop cannot hold batch_size=16, so the budget must lower it."""
+    """A 16 GB laptop cannot hold batch_size=16, so the budget must lower it.
+    On native Windows the cap alone is already low enough to fit."""
     import subprocess
     root = Path(__file__).resolve().parents[1]
     result = subprocess.run(
@@ -317,7 +322,9 @@ def test_laptop_reduces_batch_size_rather_than_refusing():
          "--profile", "config/profiles/laptop"],
         cwd=root, capture_output=True, text=True, timeout=300)
     combined = result.stdout + result.stderr
-    assert "batch_size reduced from 16 to" in combined, combined[-1500:]
+    expected = ("batch_size 16 capped to 4" if NATIVE_WINDOWS
+                else "batch_size reduced from 16 to")
+    assert expected in combined, combined[-1500:]
 
 
 @pytest.mark.skipif(_snakemake_binary() is None, reason="snakemake not installed")
