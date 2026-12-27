@@ -756,7 +756,7 @@ def resolve_batch_size():
         f"{budget} MB budget. This trades speed for memory and is expected on a "
         f"laptop; the prediction is unaffected. Expect roughly "
         f"{predicted_peak_mb(candidate)} MB peak "
-        f"({candidate * MB_PER_BATCH_UNIT} MB for the batch plus "
+        f"({candidate * _memmodel.coefficients(native_windows())[1]} MB for the batch plus "
         f"{int(chunk_mem_mb())} MB for a "
         f"{resolve_chunk_bases()/1e6:.0f} Mb chunk, "
         f"plus margin: {predicted_peak_mb(candidate)} MB declared).")

@@ -19,6 +19,8 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "workflow" / "scripts"
 NATIVE_WINDOWS = platform.system() == "Windows"
 # Native Windows caps the batch before the budget is looked at.
 START_BATCH = 4 if NATIVE_WINDOWS else 16
+# Too small for that batch, large enough to run a smaller one.
+TIGHT_MB = 5000 if NATIVE_WINDOWS else 12000
 
 
 def _load(name):
@@ -197,12 +199,12 @@ def test_a_budget_below_the_floor_warns_by_default_and_stops_when_strict():
 
 @pytest.mark.skipif(_snakemake_binary() is None, reason="snakemake not installed")
 def test_a_tight_budget_scales_down_instead_of_failing():
-    """12 GB is too small for the pinned batch size but large enough to run."""
+    """Too small for the pinned batch size but large enough to run."""
     import subprocess
     root = Path(__file__).resolve().parents[1]
     result = subprocess.run(
         [_snakemake_binary(), "-n", "-s", "workflow/Snakefile", "-d", ".",
-         "--profile", "config/profiles/laptop", "--resources", "mem_mb=12000"],
+         "--profile", "config/profiles/laptop", "--resources", f"mem_mb={TIGHT_MB}"],
         cwd=root, capture_output=True, text=True, timeout=300)
     combined = result.stdout + result.stderr
     assert result.returncode == 0, combined[-2000:]
@@ -217,7 +219,7 @@ def test_the_warning_reports_both_memory_terms():
     root = Path(__file__).resolve().parents[1]
     result = subprocess.run(
         [_snakemake_binary(), "-n", "-s", "workflow/Snakefile", "-d", ".",
-         "--profile", "config/profiles/laptop", "--resources", "mem_mb=12000"],
+         "--profile", "config/profiles/laptop", "--resources", f"mem_mb={TIGHT_MB}"],
         cwd=root, capture_output=True, text=True, timeout=300)
     combined = result.stdout + result.stderr
     assert "for the batch plus" in combined and "Mb chunk," in combined
