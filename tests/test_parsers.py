@@ -207,7 +207,8 @@ def test_gene_level_reports_but_does_not_gate(tmp_path):
     assert 'GATING_LEVELS = ("exon",)' in src
     assert 'REPORTED_LEVELS = ("gene",)' in src
     # The reasoning has to travel with it, or someone restores gene gating.
-    assert "could not leave intron chains uniformly worse" in src
+    # Match on a phrase that cannot straddle the docstring's line wrap.
+    assert "intron chains uniformly worse" in src
     # And the product criterion must be distinguished from the reproduction one.
     assert "within 3" in src and "BRAKER3" in src
 
