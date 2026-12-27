@@ -1,0 +1,15 @@
+#The selected clade was Hominidae
+#Number of conserved HOGs is: 17841
+#Results on conserved HOGs is:
+#S:Single:S, D:Duplicated[U:Unexpected,E:Expected],M:Missing
+S:17259,D:232[U:125,E:107],M:350
+S:96.74%,D:1.30%[U:0.70%,E:0.60%],M:1.96%
+#On the whole proteome, there are 20585 proteins
+#Of which:
+#A:Consistent (taxonomically)[P:Partial hits,F:Fragmented], I: Inconsistent (taxonomically)[P:Partial hits,F:Fragmented], C: Likely Contamination[P:Partial hits,F:Fragmented], U: Unknown 
+A:19898[P:86,F:109],I:240[P:37,F:52],C:0[P:0,F:0],U:447
+A:96.66%[P:0.42%,F:0.53%],I:1.17%[P:0.18%,F:0.25%],C:0.00%[P:0.00%,F:0.00%],U:2.17%
+#From HOG placement, the detected species are:
+#Clade	NCBI taxid	Number of associated proteins	Percentage of proteome's total
+Homo sapiens	9606	20138	97.83%
+

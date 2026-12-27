@@ -1,4 +1,17 @@
-"""run_omark — proteome completeness and consistency against OMA.
+"""
+
+VERIFIED AGAINST UPSTREAM'S EXAMPLE OUTPUT
+------------------------------------------
+The flags here were read from the README, and the installed omamer 2.1.2 /
+omark 0.5.0 confirmed every one of them by --help. The output format is now
+pinned too, from upstream's own example_data/: a real .sum file is vendored at
+tests/data/omark_example.sum and parse_omark runs against it.
+
+What is still unexercised is this wrapper end to end, because the OMAmer
+database is a 6.9 GB download and has not been fetched. So: the commands are
+confirmed, the parser is confirmed, and the two have never been joined by an
+actual run. Say that, rather than that OMArk works.
+run_omark — proteome completeness and consistency against OMA.
 
 OMArk does NOT use BUSCO data. It needs an OMAmer database from OMA
 (omabrowser.org), which is a separate source from busco-data.ezlab.org. An
