@@ -71,9 +71,11 @@ rule compleasm_protein:
         "../scripts/run_compleasm.py"
 
 
-# The denominator. No `proteins` input on purpose: `compleasm run` takes only
-# -a/--assembly_path and never reads a prediction, so its score is a property
-# of the genome alone.
+# The assembly's own completeness. No `proteins` input on purpose: `compleasm
+# run` takes only -a/--assembly_path and never reads a prediction, so its score
+# is a property of the genome alone. It is NOT a ceiling on compleasm_protein:
+# measured on Tilletiopsis the proteome scored 95.1% against this rule's 93.4%,
+# because genome mode counts only what miniprot aligned.
 rule compleasm_genome:
     input:
         fasta = WORK / "{sample}" / "genome.fa",
