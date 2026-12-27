@@ -473,7 +473,7 @@ def active_rules():
     if config["mask"]["enabled"] and config["mask"]["engine"] == "red":
         rules.append("mask_red")
     if config["evaluate"]["gffcompare"]:
-        rules += ["gffcompare", "extract_proteins"]
+        rules += ["gffcompare", "prepare_reference", "extract_proteins"]
     if config["evaluate"]["compleasm"]:
         rules.append("compleasm")
     if config["evaluate"]["omark"]:

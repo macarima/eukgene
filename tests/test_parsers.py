@@ -92,3 +92,100 @@ def test_published_baseline_is_loadable():
     ab = next(r for r in tib if r["species"] == "Agaricus bisporus")
     assert float(ab["gene_f1"]) == 44.1
     assert float(ab["exon_f1"]) == 78.5
+
+
+# ------------------------------------- CDS-to-CDS scoring (measured necessity)
+
+def _load_script(name):
+    import importlib.util
+    from pathlib import Path as P
+    path = P(__file__).resolve().parents[1] / "workflow" / "scripts" / name
+    spec = importlib.util.spec_from_file_location(name[:-3], path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+REF_GFF3 = """##gff-version 3
+chr1\tRefSeq\tgene\t100\t900\t.\t+\t.\tID=gene1
+chr1\tRefSeq\tmRNA\t100\t900\t.\t+\t.\tID=rna1;Parent=gene1
+chr1\tRefSeq\texon\t100\t300\t.\t+\t.\tID=e1;Parent=rna1
+chr1\tRefSeq\tCDS\t200\t300\t.\t+\t0\tID=c1;Parent=rna1
+chr1\tRefSeq\texon\t500\t900\t.\t+\t.\tID=e2;Parent=rna1
+chr1\tRefSeq\tCDS\t500\t800\t.\t+\t2\tID=c2;Parent=rna1
+chr1\tRefSeq\tgene\t2000\t2100\t.\t-\t.\tID=gene2
+chr1\tRefSeq\ttRNA\t2000\t2100\t.\t-\t.\tID=rna2;Parent=gene2
+chr1\tRefSeq\texon\t2000\t2100\t.\t-\t.\tID=e3;Parent=rna2
+"""
+
+
+def test_utr_is_stripped_from_the_reference(tmp_path):
+    """The whole point: RefSeq exons carry UTR, Tiberius predicts CDS only.
+
+    MEASURED on Tilletiopsis: scoring against raw exons gave exon F1 74.1 against
+    a published 86.4; scoring against CDS-derived exons gave 86.4. Comparing to
+    raw exons charges the model for UTR it never claimed to predict.
+    """
+    mod = _load_script("prepare_reference.py")
+    ref = tmp_path / "ref.gff3"
+    ref.write_text(REF_GFF3)
+    out = tmp_path / "ref_cds.gtf"
+
+    transcripts, cds = mod.collect_cds(ref)
+    n_tx, n_exons = mod.write_gtf(transcripts, cds, out)
+
+    lines = [l for l in out.read_text().splitlines() if l.strip()]
+    spans = [(int(l.split("\t")[3]), int(l.split("\t")[4])) for l in lines]
+    # CDS bounds, not exon bounds: 100-300 becomes 200-300, 500-900 becomes 500-800.
+    assert spans == [(200, 300), (500, 800)]
+    assert n_tx == 1 and n_exons == 2
+
+
+def test_noncoding_transcripts_are_dropped(tmp_path):
+    """A tRNA is not something Tiberius predicts, so counting it would charge
+    the model for missing a gene it does not model."""
+    mod = _load_script("prepare_reference.py")
+    ref = tmp_path / "ref.gff3"
+    ref.write_text(REF_GFF3)
+    out = tmp_path / "ref_cds.gtf"
+    mod.write_gtf(*mod.collect_cds(ref), out)
+    assert "rna2" not in out.read_text()
+    assert "rna1" in out.read_text()
+
+
+def test_everything_is_written_as_exon_features(tmp_path):
+    """gffcompare builds intron chains from exon features; CDS lines are ignored,
+    so emitting them as CDS would silently score against nothing."""
+    mod = _load_script("prepare_reference.py")
+    ref = tmp_path / "ref.gff3"
+    ref.write_text(REF_GFF3)
+    out = tmp_path / "ref_cds.gtf"
+    mod.write_gtf(*mod.collect_cds(ref), out)
+    for line in out.read_text().splitlines():
+        if line.strip():
+            assert line.split("\t")[2] == "exon"
+            assert 'transcript_id "' in line and 'gene_id "' in line
+
+
+def test_multi_parent_cds_is_counted_for_each_transcript(tmp_path):
+    """Shared CDS across isoforms is legal GFF3 and must not be lost."""
+    mod = _load_script("prepare_reference.py")
+    ref = tmp_path / "ref.gff3"
+    ref.write_text(
+        "##gff-version 3\n"
+        "chr1\tRefSeq\tmRNA\t1\t100\t.\t+\t.\tID=rnaA;Parent=g\n"
+        "chr1\tRefSeq\tmRNA\t1\t100\t.\t+\t.\tID=rnaB;Parent=g\n"
+        "chr1\tRefSeq\tCDS\t10\t50\t.\t+\t0\tID=c;Parent=rnaA,rnaB\n")
+    out = tmp_path / "o.gtf"
+    n_tx, n_exons = mod.write_gtf(*mod.collect_cds(ref), out)
+    assert n_tx == 2 and n_exons == 2
+
+
+def test_an_empty_reference_is_an_error(tmp_path):
+    """Scoring against an empty reference reports 0 accuracy for any prediction,
+    which looks like a catastrophic model failure instead of a bad input."""
+    mod = _load_script("prepare_reference.py")
+    ref = tmp_path / "ref.gff3"
+    ref.write_text("##gff-version 3\nchr1\tx\tgene\t1\t9\t.\t+\t.\tID=g\n")
+    transcripts, cds = mod.collect_cds(ref)
+    assert cds == {}

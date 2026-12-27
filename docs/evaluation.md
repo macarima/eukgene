@@ -90,3 +90,74 @@ Two rules hold it honest:
 
 The registry is `resources/citations.yaml` and it is the same inventory as
 `THIRD_PARTY_LICENSES.md`. A tool added to an env file belongs in both.
+
+
+## Score CDS against CDS, or lose twelve points to UTR
+
+Tiberius predicts coding sequence only. Its "exons" are CDS segments with no
+UTR. An NCBI RefSeq annotation's `exon` features include UTR. Comparing the two
+directly charges the model for UTR it never claimed to predict.
+
+The size of the error, measured on *Tilletiopsis washingtonensis* with the same
+prediction scored both ways:
+
+| reference used | exon F1 |
+|---|---|
+| raw RefSeq exons | 74.1 |
+| CDS segments as exons | **86.4** |
+| upstream's published figure | **86.4** |
+
+The CDS-derived comparison lands on the published figure to within rounding.
+The raw comparison is 12.3 points low — not noise, and in one direction. Our
+harness was feeding the raw reference, so every species would have come in about
+twelve points short at exon level, and the gate would have reported a failed
+reproduction for a model that was working correctly. Chasing that would have
+meant auditing the fork, the chunking and the version gap in turn, all of them
+innocent.
+
+`prepare_reference` now converts CDS features to exon features before scoring.
+Upstream's own tables label the column "CDS Exon", which confirms the choice
+rather than being how it was found: the measurement came first.
+
+Non-coding transcripts drop out as a consequence. That is correct rather than
+convenient — a transcript with no CDS is not something Tiberius models, so
+counting it would charge the model for missing genes it never attempts. On the
+measured genome that removed 48 tRNAs.
+
+### What still differs from the published figures, and the leading hypothesis
+
+Scored CDS-to-CDS on this one species:
+
+| level | published | ours | delta |
+|---|---|---|---|
+| exon F1 | 86.4 | 86.4 | +0.0 |
+| intron chain F1 | 73.3 | 71.9 | −1.4 |
+| locus (gene) F1 | 63.7 | **67.9** | **+4.2** |
+
+The gate's rule — fail only on a shortfall beyond 2.0 points — passes all three.
+But mixed directions deserve an explanation rather than a shrug, and there are
+two candidates.
+
+**Leading hypothesis: version 2.1.0 is genuinely better at the gene level.** The
+published numbers were measured with Tiberius 1.1.5–1.1.8 and we run 2.1.0,
+across a major boundary. Exon-level accuracy being unchanged while locus-level
+improves is an entirely ordinary shape for a release that got better at deciding
+where one gene ends and the next begins. The version gap was written down as the
+gate's main risk on the assumption it would cost us points; it may instead have
+paid some.
+
+**Alternative: the scoring method differs in some way we have not found.** The
+exon figure matching to 0.0 argues against this — a scoring difference large
+enough to move locus by 4.2 points would be unlikely to leave exon untouched.
+But upstream does not document how the published table was produced, and we
+could not find it in the repository.
+
+**How to tell them apart, cheaply:** run the other nine small genomes. A real
+version improvement should show the same signature — exon matching, locus
+consistently higher — across species. A scoring artifact should be erratic. This
+is why the remaining nine are worth running before chasing upstream for a
+methods description: one species cannot distinguish a systematic improvement
+from noise, and ten can.
+
+Whatever comes back, `baseline_tolerance_f1` is not to be moved to accommodate
+it. Being *above* the published figure needs explaining, not tolerating.

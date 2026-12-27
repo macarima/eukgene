@@ -10,10 +10,29 @@ overprediction is the usual failure mode of evidence injection. OMArk is the
 guard against measuring the wrong thing for the rest of the project.
 """
 
+rule prepare_reference:
+    """CDS -> exon, so the comparison is CDS-to-CDS.
+
+    Measured necessity, not tidiness: scoring against raw reference exons put
+    exon F1 12.3 points below the published figure, because RefSeq exons carry
+    UTR and Tiberius predicts CDS only. See the script's docstring.
+    """
+    input:
+        ref = WORK / "{sample}" / "reference.gff3",
+    output:
+        ref_cds = WORK / "{sample}" / "eval" / "reference_cds.gtf",
+    benchmark:
+        WORK / "{sample}" / "benchmark" / "prepare_reference.tsv",
+    log:
+        WORK / "{sample}" / "logs" / "prepare_reference.log",
+    script:
+        "../scripts/prepare_reference.py"
+
+
 rule gffcompare:
     input:
         pred = WORK / "{sample}" / "final.gff3",
-        ref  = WORK / "{sample}" / "reference.gff3",
+        ref  = WORK / "{sample}" / "eval" / "reference_cds.gtf",
     output:
         stats = WORK / "{sample}" / "eval" / "gffcompare.stats",
     params:
