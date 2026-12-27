@@ -97,6 +97,24 @@ evaluate:
   # the published per-species numbers in benchmarks/.
   baseline_tolerance_f1: 2.0
 
+# ---------------------------------------------------------------- file layout
+#
+# Windows runs under WSL2, where crossing the Windows/Linux file-system boundary
+# is the one documented performance regression. With multi-gigabyte assemblies
+# the workflow must import once, keep every intermediate inside Linux, and export
+# once — never read and write across the boundary throughout a run.
+#
+# workdir must therefore be on the Linux file system. The installer sets this;
+# a user never sees it. See docs/windows_io.md.
+io:
+  # auto copies when the input is on a Windows drive (/mnt/<letter>/...) and
+  # symlinks otherwise, so macOS and Linux pay nothing. copy | link override it.
+  stage: auto
+  # Where finished results are copied back to. On Windows the GUI points this at
+  # the user's chosen output folder, which may be a Windows path — that single
+  # crossing at the end is the intended one.
+  export_dir: null
+
 # ---------------------------------------------------------------- samples
 # Filled from a test-set TSV; see config/test_sets/.
 test_set: config/test_sets/stage1_small.tsv

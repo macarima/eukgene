@@ -4,6 +4,8 @@ Only used for the benchmark test sets; a user's own run supplies its own FASTA.
 """
 
 rule download_genome:
+    wildcard_constraints:
+        sample = "|".join(_ACCESSION_SAMPLES) or r"(?!x)x",
     output:
         fasta = WORK / "{sample}" / "genome.fa",
         gff   = WORK / "{sample}" / "reference.gff3",
