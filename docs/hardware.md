@@ -332,5 +332,26 @@ too much rather than too little, which is the safe direction, but a second
 measurement at a different batch_size should replace it with a real intercept
 and slope. Until then, treat the laptop row above as optimistic.
 
-Two concurrent inference jobs at batch_size 16 measured ~41 GiB, which is why
-the gaming profile's 44 GB budget admits exactly two.
+Two concurrent inference jobs at batch_size 16 would need roughly 41 GiB, which
+is why the gaming profile's 44 GB budget admits exactly two.
+
+**That 41 GiB is arithmetic, not a measurement** — it is the single measured
+20.55 GiB doubled. An earlier revision of this file called it measured, which
+was wrong, and the distinction matters here more than usual: two processes may
+share less than nothing (each has its own copy of the weights and the arena) or
+more than expected (page cache, allocator slack), and doubling assumes neither.
+It has not been run.
+
+### The open question the 142 Mb genome will answer
+
+`MEM_MODEL` treats `predict_chunk` as flat in assembly size, on the reasoning
+that chunks are fixed-length so peak is set by `batch_size * seq_len`. That is
+reasoning, supported by one measurement on an 18.8 Mb genome — which is far too
+small to distinguish "flat" from "grows slowly".
+
+*Edaphochlamys debaryana* at 142 Mb is 7.5x larger. If its peak stays near
+20.5 GiB, the flat shape is confirmed and the model can be trusted for the
+vertebrate genomes later. If it climbs, `per_gb_mb` for `predict_chunk` is not
+zero and every profile's budget needs revisiting before anything larger is
+attempted. Either outcome is worth the run; this is the measurement that decides
+whether a 3 Gb genome is tractable on a desktop at all.
