@@ -70,16 +70,32 @@ rule import_genome:
         WORK / "{sample}" / "benchmark" / "import_genome.tsv",
     log:
         WORK / "{sample}" / "logs" / "import_genome.log",
-    shell:
-        r"""
-        set -euo pipefail
-        if [ "{params.mode}" = "copy" ]; then
-          echo "staging {input.fasta} into the Linux file system (one copy)" >> {log}
-          cp -- "{input.fasta}" {output.fasta}
-        else
-          ln -sf "$(realpath -- "{input.fasta}")" {output.fasta}
-        fi
-        """
+    # Python, not shell. `set -euo pipefail` and `realpath` are bash-only, and a
+    # symlink needs privilege on Windows, where the native port is now the
+    # default direction. Same two modes as before, same meaning.
+    run:
+        import os
+        import shutil
+        from pathlib import Path as _P
+
+        src = _P(input.fasta).resolve()
+        dest = _P(output.fasta)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with open(log[0], "a") as handle:
+            if params.mode == "copy":
+                handle.write(f"staging {src} into the working file system (one copy)\n")
+                shutil.copyfile(src, dest)
+            else:
+                # A link where the platform allows one, a copy where it does not.
+                # Falling back is the point: a run must not fail over staging.
+                try:
+                    if dest.exists() or dest.is_symlink():
+                        dest.unlink()
+                    os.symlink(src, dest)
+                    handle.write(f"linked {src}\n")
+                except (OSError, NotImplementedError, AttributeError) as exc:
+                    handle.write(f"symlink unavailable ({exc}); copying instead\n")
+                    shutil.copyfile(src, dest)
 
 
 rule export_results:

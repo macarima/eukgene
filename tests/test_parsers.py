@@ -423,3 +423,17 @@ def test_compleasm_summary_parser_keeps_every_category():
     total = sum(got[k] for k in
                 ("single_copy", "duplicated", "fragmented", "interspaced", "missing"))
     assert abs(total - 100.0) < 0.05, f"categories must account for everything, got {total}"
+
+
+def test_compleasm_run_does_not_pass_a_mode_flag():
+    """v0.2.10's `run` has no -m/--mode; master's does.
+
+    argparse rejects the entire invocation before reading the genome, so this
+    is not a soft failure. Verified against --help on the installed build.
+    """
+    mod = _compleasm()
+    gen = mod.build_genome_command("g.fa", "out", "fungi_odb12", "lib", 4, "odb12")
+    assert "-m" not in gen and "--mode" not in gen
+    # every flag that remains is one v0.2.10's run subparser accepts
+    accepted = {"-a", "-o", "-l", "-L", "-t", "--odb"}
+    assert {tok for tok in gen if tok.startswith("-")} <= accepted

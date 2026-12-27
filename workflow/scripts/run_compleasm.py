@@ -165,11 +165,18 @@ def build_protein_command(proteins, outdir, lineage, library, threads, odb):
     ]
 
 
-def build_genome_command(genome, outdir, lineage, library, threads, odb, mode="busco"):
+def build_genome_command(genome, outdir, lineage, library, threads, odb):
     """`compleasm run` -- completeness of the ASSEMBLY, i.e. the denominator.
 
     Flags from v0.2.10's run subparser. `--odb` is always passed: leaving it
     out takes the tool's default rather than our configured one.
+
+    No `-m/--mode`. master's run subparser has one (lite|busco); v0.2.10's does
+    not, and argparse rejects the whole invocation before reading the genome:
+    "unrecognized arguments: -m busco". I carried the flag over from the
+    master-based draft even though my own reading of 0.2.10's parser did not
+    list it -- caught by running --help on the installed build, which is the
+    only check that would have caught it.
     """
     return [
         "compleasm", "run",
@@ -179,7 +186,6 @@ def build_genome_command(genome, outdir, lineage, library, threads, odb, mode="b
         "-L", str(library),
         "-t", str(threads),
         "--odb", odb,
-        "-m", mode,
     ]
 
 
