@@ -135,9 +135,9 @@ def test_group_size_limit_tracks_the_memory_budget():
     for budget in (8000, 14000, 28000, 44000, 56000):
         for batch in (1, 4, 8, 16):
             group_mb = pc.group_size_limit_for(budget, batch) / 1e6
-            peak = batch * pc.MB_PER_BATCH_UNIT + group_mb * pc.MB_PER_GROUP_MB
             if group_mb * 1e6 == pc.MIN_GROUP_BASES:
                 continue  # floor bound; common.smk refuses this case up front
+            peak = pc._memmodel.peak_mb(batch, group_mb)
             assert peak <= budget, (
                 f"budget {budget} batch {batch} -> group {group_mb:.0f} Mb "
                 f"predicts {peak:.0f} MB")

@@ -51,11 +51,12 @@ def check_seq_len(seq_len):
     return seq_len
 
 
-# Fitted from nine measured genomes; see MEM_MODEL in common.smk.
-MB_PER_BATCH_UNIT = 1098
-MB_PER_GROUP_MB = 218
-MEM_MARGIN_MB = 2800
-MIN_GROUP_BASES = 5_000_000
+sys.path.insert(0, str(Path(__file__).parent))
+import _memmodel  # noqa: E402
+
+MB_PER_BATCH_UNIT = _memmodel.MB_PER_BATCH_UNIT
+MEM_MARGIN_MB = _memmodel.MEM_MARGIN_MB
+MIN_GROUP_BASES = int(_memmodel.MIN_GROUP_MB * 1_000_000)
 
 
 def longest_sequence_bases(fasta_path):
@@ -94,8 +95,10 @@ def check_group_memory(fasta_path, mem_mb, batch_size, seq_len):
         return
     longest = longest_sequence_bases(fasta_path)
     padded = (1 + (longest - 1) // seq_len) * seq_len if longest else 0
-    batch_term = batch_size * MB_PER_BATCH_UNIT + MEM_MARGIN_MB
-    sequence_term = (padded / 1_000_000.0) * MB_PER_GROUP_MB
+    batch_term = (_memmodel.BASE_MB
+                  + batch_size * MB_PER_BATCH_UNIT * (seq_len / _memmodel.REFERENCE_SEQ_LEN)
+                  + MEM_MARGIN_MB)
+    sequence_term = _memmodel.group_cost_mb(padded / 1_000_000.0)
     floor_mb = batch_term + sequence_term
     if floor_mb <= mem_mb:
         return
@@ -141,8 +144,8 @@ def group_size_limit_for(mem_mb, batch_size=16):
     """
     if not mem_mb:
         return None
-    available = int(mem_mb) * 0.9 - batch_size * MB_PER_BATCH_UNIT - MEM_MARGIN_MB
-    return max(MIN_GROUP_BASES, int(available / MB_PER_GROUP_MB * 1_000_000))
+    group_mb = _memmodel.affordable_group_mb(batch_size, int(mem_mb))
+    return max(MIN_GROUP_BASES, int(group_mb * 1_000_000))
 
 
 def resolve_entrypoint(tiberius_home=None, python=None):
@@ -345,4 +348,11 @@ def main(snakemake):
 
 
 if "snakemake" in globals():
-    main(snakemake)  # noqa: F821
+    sys.path.insert(0, str(Path(__file__).parent))
+    import _log  # noqa: E402
+
+    _restore = _log.tee_stderr(snakemake)  # noqa: F821
+    try:
+        main(snakemake)  # noqa: F821
+    finally:
+        _restore()

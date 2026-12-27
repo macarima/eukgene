@@ -146,6 +146,10 @@ rule record_versions:
     """
     output:
         json = WORK / "report" / "versions.json",
+    params:
+        # Which tools actually ran, so a tool that ran is never written down as
+        # "not installed" when its version cannot be read. See record_versions.py.
+        tools_run = lambda w: tools_that_ran(),
     log:
         WORK / "report" / "versions.log",
     script:

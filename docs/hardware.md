@@ -563,3 +563,49 @@ variation (so the intercept and the per-batch slope are still not separated), an
 the 400,050 column is scaled from runs at 100,080 rather than measured. The
 control's run split into two groups for reasons not established, which barely
 affects the comparison but is unexplained.
+
+## Refit again: the relationship is concave, not linear
+
+The first completed pipeline run added four low-end points (chunks of about
+5 Mb, 11.0–13.1 GiB) to the seven chicken chromosomes. Together they show the
+relationship is not a straight line, which two linear fits in a row missed:
+
+| span | GiB per Mb grouped |
+|---|---|
+| 5.2 → 20.5 Mb | 0.52 |
+| 20.5 → 59.5 Mb | 0.27 |
+| 59.5 → 196.5 Mb | 0.137 |
+
+Fits over all eleven points:
+
+| shape | residuals |
+|---|---|
+| linear | −5.1 … +4.5 GiB |
+| log | −5.5 … +3.3 GiB |
+| **sqrt** | **−1.3 … +1.3 GiB** |
+
+`MB = 5138 + 3272 * sqrt(group_mb)` at batch 16, seq_len 100080. The previous
+chicken-only fit overpredicted a 5 Mb group by 9.5 GiB, which would have cut the
+batch size on small machines for no reason.
+
+**sqrt is an empirical shape, not a mechanism.** It is used because it holds
+across a 38-fold range to within 1.3 GiB, not because anything is known about why
+memory should grow with the square root of grouped bases. Beyond 196 Mb it is a
+guess: 55.5 GiB at 250 Mb, 68.9 GiB at 400 Mb.
+
+The model now lives in `workflow/scripts/_memmodel.py`, imported by both the
+workflow and the chunk guard. It had been duplicated, and the two copies
+disagreed after the last refit — `common.smk` on 1257/165 while
+`predict_chunk.py` still carried 1098/218, so the budget and the guard described
+different machines.
+
+### The unknown that outlives every refit
+
+All eleven runs used `batch_size` 16. The constant term and the per-batch term
+are therefore separated by nothing measured, and the split in `_memmodel.py`
+(1500 MB fixed, 227 MB per batch unit) is an assumption. Its consequence is
+direct: the more of the constant that is fixed, the less reducing `batch_size`
+can buy, and **the laptop profile's viability turns entirely on that split**.
+Measured 5 Mb chunks took 11.0–13.1 GiB at batch 16, which already fills a 14 GB
+budget. One run at a second batch size would settle it. Until then the laptop
+profile should not be presented as supported on the strength of this model.

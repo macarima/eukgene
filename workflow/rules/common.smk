@@ -3,6 +3,20 @@ clade and evidence out of the wildcard space."""
 
 import csv
 import math
+import sys
+
+# The memory model lives in one file, imported by both the workflow and the
+# chunk guard. It was duplicated once and the two copies disagreed; see
+# workflow/scripts/_memmodel.py.
+sys.path.insert(0, str(Path("workflow/scripts").resolve()))
+import _memmodel  # noqa: E402
+
+BASE_MB = _memmodel.BASE_MB
+MB_PER_BATCH_UNIT = _memmodel.MB_PER_BATCH_UNIT
+SQRT_COEF_MB = _memmodel.SQRT_COEF_MB
+MEM_MARGIN_MB = _memmodel.MEM_MARGIN_MB
+MIN_GROUP_MB = _memmodel.MIN_GROUP_MB
+REFERENCE_SEQ_LEN = _memmodel.REFERENCE_SEQ_LEN
 from pathlib import Path
 
 WORK = Path(config["workdir"])
@@ -107,7 +121,7 @@ MODEL_SEQ_LEN = _model_seq_len_registry()
 # The window the memory model was fitted at. Every measured figure in MEM_MODEL
 # comes from runs at this seq_len, so a different window must be scaled, not
 # assumed away.
-REFERENCE_SEQ_LEN = 100_080
+
 
 
 def resolve_seq_len(sample=None):
@@ -386,8 +400,8 @@ MEM_MODEL = {
 # size — but because the chunk is capped, not because the tool behaves that way.
 # The original claim was right about our pipeline for the wrong reason, and
 # would have been badly wrong for anyone running the tool directly.
-MB_PER_BATCH_UNIT = 1257   # 17575 MB intercept / batch_size 16
-MB_PER_CHUNK_MB = 165      # slope, per Mb of sequence held in one group
+
+
 
 # Still unseparated: only one batch_size has been measured, so the intercept is
 # attributed entirely to batch_size * seq_len. A second measurement at another
@@ -396,10 +410,10 @@ MB_PER_CHUNK_MB = 165      # slope, per Mb of sequence held in one group
 
 # Smallest group worth forming. Below a few Mb the per-group overhead (model
 # already resident, but setup and teardown per group) starts to dominate.
-MIN_GROUP_MB = 5
+
 
 # Reserve for the measured residual spread (-1.8 to +2.8 GiB).
-MEM_MARGIN_MB = 2800
+
 
 
 def memory_budget_mb():
@@ -509,10 +523,8 @@ def group_limit_mb(batch_size, budget):
     than the group limit has not been run. This must be measured before the
     vertebrate test set, whose chromosomes are 100-250 Mb.
     """
-    available = (budget * 0.9
-                 - batch_size * MB_PER_BATCH_UNIT * seq_len_factor()
-                 - MEM_MARGIN_MB)
-    return available / MB_PER_CHUNK_MB
+    return _memmodel.affordable_group_mb(
+        batch_size, budget, worst_case_seq_len())
 
 
 def effective_group_mb(batch_size, budget):
@@ -560,7 +572,7 @@ def chunk_mem_mb(batch_size=None):
         return (chunk_bases / 1_000_000.0) * MB_PER_CHUNK_MB
     if batch_size is None:
         batch_size = config["predictors"]["tiberius"].get("batch_size") or 1
-    return effective_group_mb(batch_size, budget) * MB_PER_CHUNK_MB
+    return _memmodel.group_cost_mb(effective_group_mb(batch_size, budget))
 
 
 def predicted_peak_mb(batch_size):
@@ -575,8 +587,10 @@ def predicted_peak_mb(batch_size):
     budget only when the MIN_GROUP_MB floor binds, which is exactly the case that
     should be refused.
     """
-    return int(batch_size * MB_PER_BATCH_UNIT * seq_len_factor()
-               + chunk_mem_mb(batch_size) + MEM_MARGIN_MB)
+    budget = memory_budget_mb()
+    group = (effective_group_mb(batch_size, budget) if budget is not None
+             else config["predictors"]["tiberius"].get("chunk_bases", 20_000_000) / 1e6)
+    return _memmodel.peak_mb(batch_size, group, worst_case_seq_len())
 
 
 def resolve_batch_size():
@@ -810,6 +824,28 @@ def has_rnaseq(sample):
 
 def has_proteins(sample):
     return bool(SAMPLE_TABLE[sample].get("proteins"))
+
+
+def tools_that_ran():
+    """Tool names (as keyed in citations.yaml) whose rules are in this DAG.
+
+    Derived from the same active_rules() the citation list uses, so the two
+    cannot disagree about what executed.
+    """
+    import yaml
+
+    active = set(active_rules())
+    registry = yaml.safe_load(Path("resources/citations.yaml").read_text()) or {}
+    names = set()
+    for tool, entry in registry.items():
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("always"):
+            names.add(tool)
+            continue
+        if active & set(entry.get("rules") or []):
+            names.add(tool)
+    return sorted(names)
 
 
 def combine_inputs(wildcards):

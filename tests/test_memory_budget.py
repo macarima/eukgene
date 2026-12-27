@@ -14,6 +14,7 @@ import pytest
 
 RULES = Path(__file__).resolve().parents[1] / "workflow" / "rules"
 PROFILES = Path(__file__).resolve().parents[1] / "config" / "profiles"
+SCRIPTS = Path(__file__).resolve().parents[1] / "workflow" / "scripts"
 
 
 def _load(name):
@@ -329,11 +330,11 @@ def test_the_memory_model_scales_with_the_window_it_was_fitted_at():
     mammalia, insecta and angiosperms would be an underestimate — on exactly the
     clades with the long chromosomes."""
     common = (RULES / "common.smk").read_text()
-    assert "REFERENCE_SEQ_LEN = 100_080" in common
     assert "def seq_len_factor(" in common
-    # It must be applied to the batch term in BOTH the search and the
-    # declaration, or the two disagree again.
-    assert common.count("MB_PER_BATCH_UNIT * seq_len_factor()") >= 2
+    model = (SCRIPTS / "_memmodel.py").read_text()
+    assert "REFERENCE_SEQ_LEN = 100_080" in model
+    # Scaled inside the model, so both callers get it without restating it.
+    assert "seq_len / REFERENCE_SEQ_LEN" in model
 
 
 def test_memory_model_is_fitted_to_the_measured_series():
@@ -345,14 +346,27 @@ def test_memory_model_is_fitted_to_the_measured_series():
     grouped, with residuals inside ±2.6 GiB across the whole range. The old
     slope overpredicted chr1 by 11.9 GiB (61.7 against 49.8 measured).
     """
+    model = (SCRIPTS / "_memmodel.py").read_text()
+    assert "SQRT_COEF_MB = 3272" in model
+    # The shape matters more than the coefficient: two linear fits in a row
+    # missed that the relationship is concave (0.52 GiB/Mb at the low end,
+    # 0.137 at the top), and a straight line cannot hold across that.
+    assert "sqrt" in model
+    assert "strongly CONCAVE" in model
+    # Eleven points, 5.2 to 196.5 Mb, residuals within 1.3 GiB.
+    assert "residuals  -1.3 .. +1.3 GiB" in model
+
+    # The saturation that made the first wrong model look right must stay
+    # recorded, or someone reading 89 Mb and 142 Mb as equal re-derives "flat".
     common = (RULES / "common.smk").read_text()
-    assert "MB_PER_BATCH_UNIT = 1257" in common
-    assert "MB_PER_CHUNK_MB = 165" in common
-    # The saturation that made the wrong model look right must be recorded, or
-    # someone reading 89 Mb and 142 Mb as equal will re-derive "flat".
     assert "saturation, not flatness" in common
-    # And the remaining unknown must travel with it.
-    assert "only one batch_size has been measured" in common
+
+    # And the unknown that outlives every refit must travel with the model: all
+    # eleven runs used batch_size 16, so the constant and the per-batch term are
+    # not separated by anything measured, and the laptop profile turns on it.
+    assert "UNSEPARATED" in model
+    assert "batch_size 16" in model
+    assert "ASSUMPTION" in model
 
 
 def test_the_sequence_charge_and_the_batch_charge_share_one_budget():
@@ -395,8 +409,10 @@ def test_one_definition_of_predicted_peak():
     # chunk_mem_mb, which asks group_limit_mb with the SAME batch size.
     assert "def group_limit_mb(batch_size, budget):" in common
     assert "return predicted_peak_mb(batch) <= budget" in common
-    assert "chunk_mem_mb(batch_size)" in common
     assert "while usable(probe):" in common
+    # And one definition of the constants, in one file, imported by both users.
+    assert "import _memmodel" in common
+    assert "import _memmodel" in (SCRIPTS / "predict_chunk.py").read_text()
 
 
 @pytest.mark.skipif(_snakemake_binary() is None, reason="snakemake not installed")
@@ -466,9 +482,9 @@ def test_a_chunk_whose_longest_sequence_cannot_fit_is_refused(tmp_path):
     # Budgets chosen so the BATCH term fits and only the sequence overruns —
     # otherwise this would test the batch path and report a false pass.
     pc.check_group_memory(fasta, 28000, 16, 100080)
-    pc.check_group_memory(fasta, 12000, 4, 100080)
+    pc.check_group_memory(fasta, 16000, 4, 100080)
     with pytest.raises(SystemExit) as excinfo:
-        pc.check_group_memory(fasta, 8000, 4, 100080)
+        pc.check_group_memory(fasta, 10000, 4, 100080)
 
     message = str(excinfo.value)
     assert "cannot split" in message
@@ -499,8 +515,10 @@ def test_many_short_sequences_do_not_trip_the_chunk_guard(tmp_path):
     # term alone overruns and the guard must say so rather than blame the chunk.
     pc.check_group_memory(fasta, 14000, 4, 100080)
 
+    # The batch term alone overruns only at a window far above the fitted one;
+    # at 400050 a batch of 16 costs more than a 14 GB budget before any base.
     with pytest.raises(SystemExit) as excinfo:
-        pc.check_group_memory(fasta, 14000, 16, 100080)
+        pc.check_group_memory(fasta, 14000, 16, 400050)
     message = str(excinfo.value)
     assert "is not the problem" in message
     assert "before any sequence is read" in message

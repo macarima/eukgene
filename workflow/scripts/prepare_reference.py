@@ -117,4 +117,11 @@ def main(snakemake):
 
 
 if "snakemake" in globals():
-    main(snakemake)  # noqa: F821
+    sys.path.insert(0, str(Path(__file__).parent))
+    import _log  # noqa: E402
+
+    _restore = _log.tee_stderr(snakemake)  # noqa: F821
+    try:
+        main(snakemake)  # noqa: F821
+    finally:
+        _restore()

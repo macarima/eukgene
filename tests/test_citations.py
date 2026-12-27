@@ -173,3 +173,57 @@ def test_every_env_pins_an_upper_bound_on_python():
             stripped = line.strip().lstrip("- ").strip()
             if stripped.startswith("python") and ">=" in stripped:
                 assert "<" in stripped, f"{env.name} has an unbounded python: {stripped}"
+
+
+def test_a_tool_that_ran_is_never_recorded_as_not_installed():
+    """The first completed run wrote Tiberius 2.1.0 and gffcompare 0.12.10 as
+    "not installed", and the citation list rendered "[version not installed]"
+    for both. They were the two tools the run most certainly used.
+
+    The cause: record_versions has no `conda:` directive, so probing PATH sees
+    only the Snakemake environment while each tool lives in its own. The probe
+    now searches the realised environments under .snakemake/conda.
+
+    The guarantee this test pins is the stronger one: being unable to read a
+    version is a reporting failure, while saying the tool was not installed is a
+    false statement about the method that travels into somebody's paper.
+    """
+    import importlib.util
+
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location(
+        "record_versions", root / "workflow" / "scripts" / "record_versions.py")
+    rv = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rv)
+
+    probes = {"gffcompare": (["definitely_not_here_xyz", "--version"], r"(\d+)")}
+
+    ran = rv.collect(probes=probes, packages={}, ran=["gffcompare"])
+    assert ran["gffcompare"] == rv.UNKNOWN
+
+    idle = rv.collect(probes=probes, packages={}, ran=[])
+    assert idle["gffcompare"] == rv.ABSENT
+
+
+def test_version_probing_looks_inside_the_realised_environments(tmp_path):
+    """Each rule gets its own conda environment, so PATH is the wrong place to
+    look. This is what made a successful run report its tools as absent."""
+    import importlib.util
+
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location(
+        "record_versions", root / "workflow" / "scripts" / "record_versions.py")
+    rv = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rv)
+
+    env = tmp_path / ".snakemake" / "conda" / "abc123" / "bin"
+    env.mkdir(parents=True)
+    (env / "gffcompare").write_text("#!/bin/sh\n")
+    assert rv.resolve_binary("gffcompare", root=tmp_path) == str(env / "gffcompare")
+    # Unknown tools fall back to PATH rather than failing.
+    assert rv.resolve_binary("minimap2", root=tmp_path) == "minimap2"
+
+    sp = tmp_path / ".snakemake" / "conda" / "abc123" / "lib" / "python3.12" / "site-packages"
+    sp.mkdir(parents=True)
+    (sp / "tiberius-2.1.0.dist-info").mkdir()
+    assert rv.probe_package_in_envs("tiberius", root=tmp_path) == "2.1.0"
