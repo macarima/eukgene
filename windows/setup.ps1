@@ -72,4 +72,5 @@ $env:PYTHONUTF8 = '1'
 & $py -c "import tensorflow, bricks2marble, hidten, snakemake; print('TensorFlow', tensorflow.__version__)"; Check 'The test import'
 # Last, so that it only exists when everything above worked.
 [IO.File]::WriteAllText("$Dir\tiberius.txt", $home_)
+& $uv cache clean --quiet  # 3 GB that only a reinstall would use
 Write-Host "Installed in $Dir"
