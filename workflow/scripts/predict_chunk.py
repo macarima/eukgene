@@ -1,23 +1,162 @@
-"""predict_chunk — Tiberius inference on one scattered chunk.
+"""Run Tiberius over one chunk.
 
-Scaffolded in stage 1; implemented once the fork is pinned.
+This wrapper's whole job is to build a correct command line and to fail in a way
+that says what went wrong. It deliberately holds no prediction logic: Tiberius's
+`annotate_genome` does the grouping, batching, HMM decoding and re-prediction,
+and reimplementing any of that here would be a second thing to keep in step with
+upstream.
 
-Two things this must get right when written:
+UNVERIFIED. Tiberius is not installed in the environment this was written in —
+it is absent from PyPI, and the host serving its model weights is not reachable
+from here. So this file has never been run against the real tool. What IS
+checked, in tests/test_predict_wrapper.py, is the part that can be: the command
+line it assembles, and the constraints it enforces. Treat the first real run as
+the test, and expect to correct argument spellings against `tiberius --help`.
 
-1. `params.backend` gives (backend, use_gpu). use_gpu is a PREFERENCE. A
-   missing GPU or a mismatched CUDA runtime must degrade to a slower CPU run,
-   never a failed one. Do log which device TensorFlow actually placed the model
-   on, because a silent CPU fallback on a gaming desktop otherwise looks like a
-   performance bug rather than a configuration one.
+Three upstream constraints are enforced here rather than discovered at runtime:
 
-2. Chunk boundaries. Genes crossing a boundary are stitched in predict_gather,
-   so emit coordinates in genome space, not chunk space.
+  seq_len divisible by 9 and 2
+      Upstream's check_seq_len rejects anything else outright. Caught at
+      workflow load so a typo in config.yaml does not surface per chunk.
+
+  group_size_limit is the CPU memory knob
+      Upstream's own help text: "Reducing this value will reduce CPU memory
+      usage." This is the only documented host-memory control in the whole
+      stack, which is why it is wired to the rule's mem_mb rather than left at
+      its 100 Mb default.
+
+  batch_size must be explicit without a GPU
+      Upstream derives batch size from detected GPU memory. With no GPU there is
+      nothing to derive it from, so a value has to be supplied or the run picks
+      a GPU-shaped default on a machine that has none.
 """
+import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent))
-from _stub import not_implemented
+
+def check_seq_len(seq_len):
+    """Upstream requires divisibility by 9 and by 2; mirror it, with the reason."""
+    if seq_len is None:
+        return None
+    seq_len = int(seq_len)
+    if seq_len % 9 or seq_len % 2:
+        raise SystemExit(
+            f"seq_len must be divisible by both 9 and 2 for the model to work; "
+            f"{seq_len} is not. This is an upstream constraint (check_seq_len in "
+            f"tiberius/main.py), not ours. Nearest valid values: "
+            f"{seq_len - seq_len % 18} and {seq_len - seq_len % 18 + 18}.")
+    return seq_len
+
+
+def group_size_limit_for(mem_mb):
+    """Translate the rule's memory budget into Tiberius's CPU memory knob.
+
+    Upstream's default is 100 Mb of grouped sequence, chosen for machines with
+    more headroom than a laptop. Scaling it with the budget is a guess at the
+    right shape — it is linear because nothing upstream says otherwise — and the
+    benchmark output is what will correct it. Floored so a tiny budget cannot
+    produce a limit so small that nothing can be grouped.
+    """
+    if not mem_mb:
+        return None
+    return max(10_000_000, int(mem_mb) * 10_000)
+
+
+def build_command(
+    genome, out_gff3, model_cfg, *, seq_len=None, batch_size=None,
+    softmasking=True, mem_mb=None, id_prefix=None, threads=None,
+):
+    """Assemble the Tiberius invocation. Pure, so it can be tested."""
+    cmd = ["tiberius", "--genome", str(genome), "--out", str(out_gff3)]
+
+    if model_cfg:
+        cmd += ["--model_cfg", str(model_cfg)]
+
+    seq_len = check_seq_len(seq_len)
+    if seq_len:
+        cmd += ["--seq_len", str(seq_len)]
+
+    if batch_size:
+        cmd += ["--batch_size", str(batch_size)]
+
+    # Inverted flag upstream: the model variant decides, and _reconcile_model in
+    # common.smk has already made the config and the model agree. Passing the
+    # flag here only carries that decision through.
+    if not softmasking:
+        cmd.append("--no_softmasking")
+
+    limit = group_size_limit_for(mem_mb)
+    if limit:
+        cmd += ["--group_size_limit", str(limit)]
+
+    # Gene IDs restart at 1 in every invocation, so chunks would collide on
+    # merge. A per-chunk prefix keeps them unique without renumbering anything
+    # afterwards, which would mean parsing and rewriting every record.
+    if id_prefix:
+        cmd += ["--id_prefix", str(id_prefix)]
+
+    return cmd
+
+
+def main(snakemake):
+    if shutil.which("tiberius") is None:
+        raise SystemExit(
+            "tiberius is not on PATH. It is not installable from PyPI: clone the "
+            "pinned fork (see config/fork.yaml for the commit) and `pip install .` "
+            "into the workflow environment.")
+
+    out_gff3 = Path(snakemake.output.gff3)
+    out_gff3.parent.mkdir(parents=True, exist_ok=True)
+
+    backend, use_gpu = snakemake.params.backend
+    batch_size = getattr(snakemake.params, "batch_size", None)
+    if not use_gpu and not batch_size:
+        # See the module docstring: with no GPU there is nothing to derive a
+        # batch size from. 2 matches what upstream's own formula yields at the
+        # 8 GB VRAM its docs assume, so it is the least surprising floor.
+        batch_size = 2
+
+    cmd = build_command(
+        snakemake.input.fasta,
+        out_gff3,
+        snakemake.params.model_cfg,
+        seq_len=snakemake.params.seq_len,
+        batch_size=batch_size,
+        softmasking=snakemake.params.softmasking,
+        mem_mb=snakemake.resources.get("mem_mb"),
+        id_prefix=f"{snakemake.wildcards.sample}_c{snakemake.wildcards.chunk}_",
+    )
+
+    env = dict(os.environ)
+    if not use_gpu:
+        # Make the CPU path explicit rather than hoping TF picks it. This is
+        # also the documented workaround for Blackwell (sm_120) cards, whose
+        # kernels are absent from every TF build Tiberius allows: TF sees the
+        # GPU, runs trivial ops on it, then fails on the real graph.
+        env["CUDA_VISIBLE_DEVICES"] = "-1"
+
+    print(f"$ {' '.join(cmd)}", file=sys.stderr)
+    # Output is not captured: Snakemake's log: directive already redirects it,
+    # and holding a multi-hour run's output in memory to re-print it would waste
+    # the memory this rule is being careful about.
+    result = subprocess.run(cmd, env=env)
+    if result.returncode != 0:
+        raise SystemExit(
+            f"tiberius exited {result.returncode} on chunk "
+            f"{snakemake.wildcards.chunk} of {snakemake.wildcards.sample}. "
+            f"If the message mentions CUDA_ERROR_INVALID_HANDLE or PTX, the card "
+            f"is likely RTX 50-series; see docs/hardware.md and rerun with "
+            f"hardware.gpu: false.")
+
+    # Tiberius writes nothing when a chunk yields no genes, which is legitimate
+    # for a short scaffold. Create the file so the DAG does not stall on a
+    # missing output that is not an error.
+    if not out_gff3.exists():
+        out_gff3.write_text("##gff-version 3\n")
+
 
 if "snakemake" in globals():
-    not_implemented("predict_chunk", 1)
+    main(snakemake)  # noqa: F821

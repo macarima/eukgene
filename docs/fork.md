@@ -81,3 +81,52 @@ PyPI — the name 404s. Upstream's own quick start clones the repository and run
 
 Also corrected while checking: `requires-python = ">=3.12"`, so the initial
 `python=3.11` pin in the env file would not have installed at all.
+
+## Inference rules: what is implemented and what is unverified
+
+`split_genome`, `predict_chunk` and `predict_gather` are written but have never
+run against Tiberius. Tiberius is not on PyPI and the host serving its model
+weights is not reachable from the environment they were written in, so the first
+real execution is also their first test. Expect to correct argument spellings
+against `tiberius --help`.
+
+What that first run must confirm, in order of how much it would cost to get
+wrong:
+
+1. **That chunking does not change the answer.** Predict one genome whole and in
+   chunks, and diff. The partition is at sequence boundaries and nothing in
+   Tiberius's path is fitted genome-wide — the HMM's initial lengths are CLI
+   constants, not estimates from the input — so the two should agree exactly.
+   That argument is read off the upstream source, not measured. Until it is
+   measured, chunking is the first thing to suspect if the reproduction comes up
+   short in a way the version gap does not explain.
+2. **That the baseline was reproduced unchunked.** The published numbers come
+   from whole-genome runs. Run the gate that way first, so a shortfall cannot be
+   blamed on two things at once.
+3. **Argument surface.** `--model_cfg`, `--out`, `--seq_len`, `--batch_size`,
+   `--group_size_limit`, `--id_prefix`, `--no_softmasking` were read from
+   `tiberius/tiberius_args.py` at v2.1.0; the wrapper assembles them but has
+   never had one accepted.
+
+Three upstream constraints the wrapper enforces, with the reason recorded so
+nobody relaxes them by guess:
+
+- `seq_len` must be divisible by 9 and by 2. Upstream's `check_seq_len` rejects
+  anything else, so this is caught at workflow load instead of per chunk.
+- `--group_size_limit` is the CPU memory knob. Upstream's help text says
+  "Reducing this value will reduce CPU memory usage" — the only documented
+  host-memory control anywhere in this stack, which is why it is wired to the
+  rule's `mem_mb` rather than left at its 100 Mb default.
+- `--batch_size` must be given explicitly with no GPU, because upstream derives
+  it from detected GPU memory and there is nothing to derive it from.
+
+Two things the wrapper handles that a naive scatter-gather would not:
+
+- **Gene IDs restart at 1 in every invocation.** Each chunk gets its own
+  `--id_prefix`, and `predict_gather` verifies uniqueness rather than trusting
+  it: a collision corrupts parent/child links, and gffcompare reports that as
+  lost accuracy, not as a merge bug.
+- **A missing chunk and an empty chunk look alike.** Both are empty files. The
+  split writes a manifest, and the gather refuses to merge if a chunk named
+  there is absent, so a dead chunk cannot reach the gate as "the reproduction
+  came up a bit low".

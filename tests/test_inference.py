@@ -1,0 +1,217 @@
+"""The inference rules' logic, as far as it can be tested without Tiberius.
+
+Tiberius is absent from PyPI and the host serving its model weights is not
+reachable from the environment these were written in, so none of this has run
+against the real tool. What is testable is everything that is not Tiberius: how
+a genome is partitioned, what command line is assembled, and how chunk outputs
+are merged. Those are where the bugs that would quietly cost accuracy live —
+a lost chunk or a colliding ID looks exactly like a slightly worse prediction.
+"""
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _load(name):
+    path = ROOT / "workflow" / "scripts" / name
+    spec = importlib.util.spec_from_file_location(name[:-3], path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def write_fasta(path, records):
+    with open(path, "w") as handle:
+        for name, length in records:
+            handle.write(f">{name} some description\n")
+            for i in range(0, length, 60):
+                handle.write("A" * min(60, length - i) + "\n")
+
+
+# --------------------------------------------------------------- splitting
+
+def test_index_reads_names_and_lengths(tmp_path):
+    sg = _load("split_genome.py")
+    fasta = tmp_path / "g.fa"
+    write_fasta(fasta, [("chr1", 1000), ("chr2", 250), ("scaffold_7", 61)])
+    records = sg.read_fasta_index(fasta)
+    assert [(r[0], r[1]) for r in records] == [
+        ("chr1", 1000), ("chr2", 250), ("scaffold_7", 61)]
+
+
+def test_short_sequences_are_dropped_not_binned(tmp_path):
+    """Tiberius drops them anyway; keeping them yields chunks predicting nothing."""
+    sg = _load("split_genome.py")
+    records = [("chr1", 5000), ("tiny", 100), ("alsotiny", 999)]
+    chunks, dropped = sg.plan_chunks(records, target_bases=10_000, min_sequence_size=1000)
+    assert [r[0] for r in dropped] == ["tiny", "alsotiny"]
+    assert [name for chunk in chunks for name, *_ in chunk] == ["chr1"]
+
+
+def test_a_sequence_is_never_split_across_chunks():
+    """The safety of the whole scatter rests on this."""
+    sg = _load("split_genome.py")
+    records = [("huge", 90_000_000), ("small", 5_000)]
+    chunks, _ = sg.plan_chunks(records, target_bases=20_000_000, min_sequence_size=1000)
+    placements = {}
+    for index, chunk in enumerate(chunks):
+        for name, *_ in chunk:
+            placements.setdefault(name, []).append(index)
+    assert all(len(v) == 1 for v in placements.values()), placements
+    # The oversized sequence gets a chunk of its own rather than being cut.
+    huge_chunk = [c for c in chunks if any(n == "huge" for n, *_ in c)][0]
+    assert [n for n, *_ in huge_chunk] == ["huge"]
+
+
+def test_every_sequence_appears_exactly_once():
+    """A partition that loses a contig loses genes, and gffcompare would call
+    that lost accuracy rather than a lost contig."""
+    sg = _load("split_genome.py")
+    records = [(f"seq{i}", 3_000_000) for i in range(17)]
+    chunks, dropped = sg.plan_chunks(records, target_bases=10_000_000, min_sequence_size=1000)
+    seen = [name for chunk in chunks for name, *_ in chunk]
+    assert sorted(seen) == sorted(r[0] for r in records)
+    assert len(seen) == len(set(seen))
+    assert dropped == []
+
+
+def test_chunk_fasta_contains_only_its_sequences(tmp_path):
+    sg = _load("split_genome.py")
+    fasta = tmp_path / "g.fa"
+    write_fasta(fasta, [("a", 120), ("b", 120), ("c", 120)])
+    records = sg.read_fasta_index(fasta)
+    out = tmp_path / "chunk.fa"
+    sg.write_chunk(fasta, [r for r in records if r[0] == "b"], out)
+    text = out.read_text()
+    assert text.startswith(">b")
+    assert ">a" not in text and ">c" not in text
+    assert len(text.replace("\n", "").split(">b some description")[1]) == 120
+
+
+# ------------------------------------------------------------ the command
+
+def test_seq_len_divisibility_is_enforced_with_the_fix():
+    """Upstream rejects a bad seq_len outright; fail early and say what works."""
+    pc = _load("predict_chunk.py")
+    assert pc.check_seq_len(259992) == 259992   # divisible by 9 and 2
+    assert pc.check_seq_len(None) is None
+    with pytest.raises(SystemExit) as exc:
+        pc.check_seq_len(100000)
+    message = str(exc.value)
+    assert "divisible" in message
+    # The suggested values must themselves be valid, or the advice is useless.
+    import re
+    for candidate in re.findall(r"\b(\d{4,})\b", message.split("Nearest")[1]):
+        assert int(candidate) % 9 == 0 and int(candidate) % 2 == 0
+
+
+def test_no_softmasking_flag_follows_the_model_not_a_config_key():
+    pc = _load("predict_chunk.py")
+    on = pc.build_command("g.fa", "o.gff3", "mammalia_softmasking_v2", softmasking=True)
+    off = pc.build_command("g.fa", "o.gff3", "fungi", softmasking=False)
+    assert "--no_softmasking" not in on
+    assert "--no_softmasking" in off
+
+
+def test_group_size_limit_tracks_the_memory_budget():
+    """Upstream's own help calls this the CPU memory knob, and it is the only
+    documented host-memory control in the stack."""
+    pc = _load("predict_chunk.py")
+    small = pc.group_size_limit_for(8000)
+    large = pc.group_size_limit_for(56000)
+    assert large > small
+    assert pc.group_size_limit_for(None) is None
+    # A tiny budget must not produce a limit too small to group anything.
+    assert pc.group_size_limit_for(1) >= 10_000_000
+
+
+def test_each_chunk_gets_a_distinct_id_prefix():
+    """Gene IDs restart at 1 per invocation, so without this chunks collide."""
+    pc = _load("predict_chunk.py")
+    a = pc.build_command("a.fa", "a.gff3", "fungi", id_prefix="s_c0000_")
+    b = pc.build_command("b.fa", "b.gff3", "fungi", id_prefix="s_c0001_")
+    assert a[a.index("--id_prefix") + 1] != b[b.index("--id_prefix") + 1]
+
+
+# -------------------------------------------------------------- gathering
+
+def _chunk_file(path, ids, seqid="chr1"):
+    lines = ["##gff-version 3"]
+    for gid in ids:
+        lines.append(
+            f"{seqid}\tTiberius\tgene\t1\t100\t.\t+\t.\tID={gid}")
+    path.write_text("\n".join(lines) + "\n")
+
+
+def test_merge_writes_exactly_one_version_header(tmp_path):
+    pg = _load("predict_gather.py")
+    a, b = tmp_path / "0000.gff3", tmp_path / "0001.gff3"
+    _chunk_file(a, ["g1"])
+    _chunk_file(b, ["g2"])
+    out = tmp_path / "merged.gff3"
+    features, dups = pg.merge([a, b], out)
+    text = out.read_text()
+    assert text.count("##gff-version") == 1
+    assert text.splitlines()[0] == "##gff-version 3"
+    assert features == 2 and dups == {}
+
+
+def test_a_missing_chunk_is_an_error_not_a_shorter_annotation(tmp_path):
+    """An empty prediction is a bare header; a missing file means a dead chunk.
+    Merging silently would reach the gate as 'reproduction came up a bit low'."""
+    pg = _load("predict_gather.py")
+    a = tmp_path / "0000.gff3"
+    _chunk_file(a, ["g1"])
+    with pytest.raises(SystemExit) as exc:
+        pg.merge([a], tmp_path / "out.gff3", expected_chunks=["0000", "0001"])
+    assert "0001" in str(exc.value)
+
+
+def test_an_empty_chunk_is_accepted(tmp_path):
+    """A short scaffold predicting no genes is legitimate."""
+    pg = _load("predict_gather.py")
+    a, b = tmp_path / "0000.gff3", tmp_path / "0001.gff3"
+    _chunk_file(a, ["g1"])
+    b.write_text("##gff-version 3\n")
+    features, dups = pg.merge([a, b], tmp_path / "out.gff3",
+                              expected_chunks=["0000", "0001"])
+    assert features == 1 and dups == {}
+
+
+def test_duplicate_ids_are_detected(tmp_path):
+    """Colliding IDs corrupt parent/child links, which gffcompare reports as
+    lost accuracy rather than as a merge bug."""
+    pg = _load("predict_gather.py")
+    a, b = tmp_path / "0000.gff3", tmp_path / "0001.gff3"
+    _chunk_file(a, ["g1", "g2"])
+    _chunk_file(b, ["g2"])
+    _, dups = pg.merge([a, b], tmp_path / "out.gff3")
+    assert "g2" in dups and dups["g2"] == 2
+
+
+def test_non_version_directives_survive(tmp_path):
+    """##sequence-region carries real information and must not be dropped."""
+    pg = _load("predict_gather.py")
+    a = tmp_path / "0000.gff3"
+    a.write_text("##gff-version 3\n##sequence-region chr1 1 1000\n"
+                 "chr1\tTiberius\tgene\t1\t100\t.\t+\t.\tID=g1\n")
+    out = tmp_path / "out.gff3"
+    pg.merge([a], out)
+    assert "##sequence-region chr1 1 1000" in out.read_text()
+
+
+def test_manifest_round_trips(tmp_path):
+    """plan -> manifest -> gather's expectations must line up, or the missing
+    chunk check is checking the wrong thing."""
+    sg = _load("split_genome.py")
+    pg = _load("predict_gather.py")
+    records = [(f"seq{i}", 6_000_000) for i in range(5)]
+    chunks, _ = sg.plan_chunks(records, target_bases=10_000_000, min_sequence_size=1000)
+    manifest = {"chunks": [{"chunk": f"{i:04d}"} for i in range(len(chunks))]}
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+    loaded = pg.read_manifest(tmp_path)
+    assert [c["chunk"] for c in loaded["chunks"]] == [f"{i:04d}" for i in range(len(chunks))]
