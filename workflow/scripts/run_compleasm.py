@@ -274,7 +274,16 @@ def main(snakemake):
     command = build_command(target, outdir, lineage, library, threads, odb, which)
 
     print("running:", " ".join(command), file=sys.stderr, flush=True)
-    result = subprocess.run(command, stderr=subprocess.STDOUT, stdout=sys.stderr.buffer)
+    # NOTE: not stdout=sys.stderr.buffer. _log.tee_stderr replaces sys.stderr
+    # with a _Tee that has neither .buffer nor fileno(), so that raised
+    # AttributeError before the tool even started. Capturing and writing the
+    # text through works under the tee and needs no real file descriptor.
+    # PR #1 replaces this with _proc.run; that is the shared mechanism and
+    # should win. This is the minimal fix so a run from main is not broken
+    # while that is in flight.
+    result = subprocess.run(command, stderr=subprocess.STDOUT, stdout=subprocess.PIPE)
+    if result.stdout:
+        print(result.stdout.decode("utf-8", "replace"), file=sys.stderr)
     if result.returncode != 0:
         raise SystemExit(
             f"compleasm exited {result.returncode}.\n"

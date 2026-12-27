@@ -744,3 +744,36 @@ def test_omark_keeps_the_two_denominators_apart():
     assert abs(consistency - 100.0) < 0.05
     # and they are genuinely different totals underneath
     assert got["n_conserved_hogs"] != got["n_proteins"]
+
+
+def test_scripts_do_not_write_subprocess_output_to_a_teed_stream(tmp_path):
+    """_log.tee_stderr replaces sys.stderr with a _Tee that has no .buffer.
+
+    Any script using `stdout=sys.stderr.buffer` therefore raised AttributeError
+    before its tool started -- on every platform, and only at runtime, which no
+    dry run reaches. Found by the Windows porting thread, in code written the
+    same day.
+    """
+    import subprocess as sp
+    from pathlib import Path as P
+    scripts = P(__file__).resolve().parents[1] / "workflow" / "scripts"
+
+    offenders = [p.name for p in scripts.glob("*.py")
+                 if "sys.stderr.buffer" in p.read_text().replace(
+                     "# NOTE: not stdout=sys.stderr.buffer", "")]
+    assert not offenders, f"these would crash under tee_stderr: {offenders}"
+
+    # and demonstrate why, rather than trusting the description
+    log = _load_script("_log.py")
+    import types
+    fake = types.SimpleNamespace(log=[str(tmp_path / "r.log")])
+    restore = log.tee_stderr(fake)
+    try:
+        assert not hasattr(sys.stderr, "buffer"), "the premise of this test"
+        # the pattern the scripts now use must work under the tee
+        result = sp.run([sys.executable, "-c", "print('hello')"],
+                        stderr=sp.STDOUT, stdout=sp.PIPE)
+        print(result.stdout.decode(), file=sys.stderr)
+    finally:
+        restore()
+    assert "hello" in (tmp_path / "r.log").read_text()
