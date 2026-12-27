@@ -3,6 +3,8 @@ evaluation harness can be trusted before a single genome is downloaded."""
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "workflow" / "scripts"))
 
 import importlib.util
@@ -275,3 +277,95 @@ def test_omark_refuses_to_invent_an_empty_summary(tmp_path):
     assert om.find_summary(tmp_path) is None
     (tmp_path / "proteins.sum").write_text("Number of complete genes: 100\n")
     assert om.find_summary(tmp_path).name == "proteins.sum"
+
+
+# --- compleasm -------------------------------------------------------------
+
+def _compleasm():
+    return _load_script("run_compleasm.py")
+
+
+def test_compleasm_scores_the_assembly_not_our_prediction():
+    """The fact an earlier comment had backwards.
+
+    compleasm's only sequence input is the genome. If someone later adds the
+    prediction to its command line believing it scores our annotation, the
+    numbers become a genome property presented as an annotation result.
+    """
+    mod = _compleasm()
+    cmd = mod.build_command("genome.fa", "out", "fungi_odb10", "lib", 4)
+    assert "-a" in cmd
+    assert cmd[cmd.index("-a") + 1] == "genome.fa"
+    joined = " ".join(cmd)
+    assert ".gff3" not in joined and "protein" not in joined
+
+    doc = mod.__doc__.lower()
+    assert "assembly" in doc
+    # it must say plainly that the prediction is not read
+    assert "never reads our prediction" in doc or "does not read" in doc
+
+
+def test_compleasm_refuses_an_odb12_lineage_by_name():
+    """compleasm appends _odb10 to anything, so odb12 silently becomes junk."""
+    mod = _compleasm()
+    assert mod.normalise_lineage("fungi") == "fungi_odb10"
+    assert mod.normalise_lineage("fungi_odb10") == "fungi_odb10"
+    for bad in ("fungi_odb12", "fungi_odb12.2", "eukaryota_odb12.2"):
+        with pytest.raises(SystemExit) as exc:
+            mod.normalise_lineage(bad)
+        assert "odb10" in str(exc.value)
+
+
+def test_compleasm_detects_a_library_that_would_hit_the_dead_host(tmp_path):
+    """Missing .done means compleasm downloads; the library must be checked."""
+    mod = _compleasm()
+    lib = tmp_path / "mb"
+    lineage = "fungi_odb10"
+    d = lib / lineage
+    (d / "hmms").mkdir(parents=True)
+    (d / "hmms" / "1at4751.hmm").write_text("HMMER3/f\n")
+    for member in ("refseq_db.faa.gz", "scores_cutoff", "lengths_cutoff"):
+        (d / member).write_text("x")
+    (lib / "file_versions.tsv").write_text("fungi_odb10\t2024-01-08\tabc\tEukaryota\tlineages\n")
+    (lib / "file_versions.tsv.done").touch()
+
+    problems = mod.staged_lineage_problems(lib, lineage)
+    assert any(".done" in p for p in problems), problems
+    assert any("busco-data.ezlab.org" in p for p in problems)
+
+    (lib / f"{lineage}.done").touch()
+    assert mod.staged_lineage_problems(lib, lineage) == []
+
+    (d / "refseq_db.faa.gz").unlink()
+    assert any("refseq_db.faa.gz" in p for p in mod.staged_lineage_problems(lib, lineage))
+
+
+def test_compleasm_summary_parser_keeps_every_category():
+    """All six lines, including the interspaced class an earlier parser dropped."""
+    summarize = _load_script("summarize_metrics.py")
+    import tempfile, os
+    text = (
+        "## lineage: fungi_odb10\n"
+        "S:95.12%, 712\n"
+        "D:1.20%, 9\n"
+        "F:0.80%, 6\n"
+        "I:0.40%, 3\n"
+        "M:2.48%, 18\n"
+        "N:748\n"
+    )
+    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as fh:
+        fh.write(text)
+        path = fh.name
+    try:
+        got = summarize.parse_compleasm(path)
+    finally:
+        os.unlink(path)
+
+    assert got["single_copy"] == 95.12
+    assert got["interspaced"] == 0.40, "the interspaced class was dropped before"
+    assert got["n_busco"] == 748
+    assert got["lineage"] == "fungi_odb10"
+    assert abs(got["complete"] - 96.32) < 1e-9
+    total = sum(got[k] for k in
+                ("single_copy", "duplicated", "fragmented", "interspaced", "missing"))
+    assert abs(total - 100.0) < 0.05, f"categories must account for everything, got {total}"

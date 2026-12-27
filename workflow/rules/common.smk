@@ -361,7 +361,10 @@ def genome_mb(sample):
 #                 only valid for those values: halving batch_size should roughly
 #                 halve it.
 #   mask_red      Red scans the whole assembly.
-#   compleasm     HMMER plus miniprot over the predicted proteins, not the genome.
+#   compleasm     miniprot plus HMMER over the GENOME, not our proteins. It
+#                 scores the assembly and never reads our prediction, so it is
+#                 a denominator (what is findable), not a gate. OMArk is the
+#                 one that scores the proteome. This line said the opposite.
 MEM_MODEL = {
     "rna_align":      {"base_mb": 2000, "per_gb_mb": 6000},
     "rna_assemble":   {"base_mb": 2000, "per_gb_mb": 1000},

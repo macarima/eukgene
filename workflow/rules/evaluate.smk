@@ -48,8 +48,12 @@ rule gffcompare:
 
 
 rule compleasm:
+    # No `pred` input on purpose. compleasm scores the assembly: its only
+    # sequence argument is -a/--assembly_path and it has no flag that takes a
+    # GFF3 or a predicted proteome. Declaring final.gff3 here made the DAG wait
+    # on a prediction the tool never reads, and implied the score said something
+    # about our annotation. It does not.
     input:
-        pred  = WORK / "{sample}" / "final.gff3",
         fasta = WORK / "{sample}" / "genome.fa",
     output:
         summary = WORK / "{sample}" / "eval" / "compleasm" / "summary.txt",

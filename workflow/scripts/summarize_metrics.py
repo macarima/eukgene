@@ -34,14 +34,43 @@ def parse_gffcompare(path):
 
 
 def parse_compleasm(path):
-    """compleasm summary -> single-copy / duplicated / fragmented / missing %."""
+    """compleasm summary -> BUSCO category percentages for the ASSEMBLY.
+
+    Not for the annotation: compleasm's only sequence input is the genome.
+    See run_compleasm.py for why, and read these next to OMArk's numbers
+    rather than mixed in with them.
+
+    The real format, from the pinned source, is six data lines:
+        ## lineage: fungi_odb10
+        S:95.12%, 712
+        D:1.20%, 9
+        F:0.80%, 6
+        I:0.40%, 3
+        M:2.48%, 18
+        N:748
+    An earlier version of this parser read S/D/F/M and silently dropped I
+    (interspaced) and N (total), so the percentages did not sum to 100 and
+    the row looked corrupt rather than incomplete.
+    """
     txt = Path(path).read_text()
-    keys = {"S": "single_copy", "D": "duplicated", "F": "fragmented", "M": "missing"}
+    keys = {
+        "S": "single_copy",
+        "D": "duplicated",
+        "F": "fragmented",
+        "I": "interspaced",
+        "M": "missing",
+    }
     out = {}
     for short, name in keys.items():
         m = re.search(rf"^{short}:\s*([\d.]+)%", txt, re.M)
         if m:
             out[name] = float(m.group(1))
+    total = re.search(r"^N:\s*(\d+)", txt, re.M)
+    if total:
+        out["n_busco"] = int(total.group(1))
+    lineage = re.search(r"^##\s*lineage:\s*(\S+)", txt, re.M)
+    if lineage and lineage.group(1) != "xx_xx":
+        out["lineage"] = lineage.group(1)
     out["complete"] = out.get("single_copy", 0.0) + out.get("duplicated", 0.0)
     return out
 

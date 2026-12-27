@@ -162,6 +162,13 @@ evaluate:
   # of an annotation run is not a decision the pipeline should take.
   omark_db: null
   compleasm_lineage: auto   # auto resolves from the clade call
+  # compleasm hardcodes busco-data.ezlab.org, which has been refusing
+  # connections, and appends _odb10 to any lineage name, so odb12 data cannot
+  # be used. Point this at a folder holding <lineage>_odb10/, the matching
+  # .done marker and file_versions.tsv(.done); compleasm then never touches
+  # the network. The same files are on the official mirror at
+  # https://busco-data.s3.amazonaws.com/lineages/ .
+  compleasm_library: null
   # Stage 1 gate: reproduced Tiberius F1 must land within this many points of
   # the published per-species numbers in benchmarks/.
   baseline_tolerance_f1: 2.0
