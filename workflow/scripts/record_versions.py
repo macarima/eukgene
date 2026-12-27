@@ -30,7 +30,6 @@ PROBES = {
     "miniprot": (["miniprot", "--version"], r"^(\d[\w.\-]*)"),
     "stringtie2": (["stringtie", "--version"], r"(\d[\w.\-]*)"),
     "samtools": (["samtools", "--version"], r"samtools\s+(\d[\w.\-]*)"),
-    "gffread": (["gffread", "--version"], r"^(\d[\w.\-]*)"),
     "fastp": (["fastp", "--version"], r"fastp\s+(\d[\w.\-]*)"),
     "gffcompare": (["gffcompare", "--version"], r"(\d[\w.\-]*)"),
     "compleasm": (["compleasm", "--version"], r"(\d[\w.\-]*)"),
