@@ -6,7 +6,7 @@ From the design doc. Stages 1-4 are the product; 5-7 are research on top.
 |---|---|---|
 | 1 | Fork Tiberius, reproduce baseline, pin evaluation (gffcompare + compleasm + OMArk) | in progress |
 | 2 | Snakemake preprocessing plumbing | scaffolded |
-| 3 | Tier 1 post-hoc combination (always shipped, the baseline guarantee) | not started |
+| 3 | Tier 1 post-hoc combination (always shipped, the baseline guarantee) | implemented, unmeasured on real data (docs/combine.md) |
 | 4 | GUI shell and install wizard | not started |
 | 5 | Tier 2 training distribution and model-package format | not started |
 | 6 | Tier 3 evidence injection into HMM emissions (research) | not started |
@@ -39,5 +39,8 @@ afterwards leaves run-state management inconsistent.
 * Whether to adopt Paludamentum's protein-evidence path, which would bring
   DIAMOND (GPL-3) into the bundle as the first copyleft dependency. Permitted,
   but decide it deliberately instead of inheriting it. See
-  THIRD_PARTY_LICENSES.md.
+  THIRD_PARTY_LICENSES.md. **Deferred for the first release (2026-12-28): the
+  measured cost of running without it is about 5% of loci and no change of
+  structure, so the release ships without a protein database and
+  `combine.protein_evidence` carries the switch** (docs/combine.md).
 * Whether Red stays in the bundle at all (docs/masking.md).
