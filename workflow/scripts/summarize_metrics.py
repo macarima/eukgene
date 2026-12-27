@@ -172,6 +172,14 @@ def main(snakemake):
     rows = {}
     for p in map(Path, snakemake.input):
         parts = p.parts
+        # Named inputs appear in the flat input list as well, so the benchmark
+        # TSVs arrive here too. They live under benchmark/, not under a
+        # sample's eval/, and the sample is derived from the directory above
+        # eval/ -- so an unguarded parts.index("eval") raised ValueError and
+        # took down the whole report. Anything outside an eval/ directory is
+        # handled further down, not here.
+        if "eval" not in parts:
+            continue
         sample = parts[parts.index("eval") - 1]
         row = rows.setdefault(sample, {"sample": sample})
         if p.name == "gffcompare.stats":
@@ -179,8 +187,11 @@ def main(snakemake):
                 for k, v in vals.items():
                     row[f"{level}_{k}"] = v
         elif "compleasm_genome" in parts:
-            # The assembly's completeness: the denominator, NOT our annotation's
-            # score. Prefixed apart so the two can never be read as one number.
+            # The assembly's completeness, NOT our annotation's score, and
+            # NOT a ceiling on it either: measured on Tilletiopsis the
+            # proteome scored higher (95.1% vs 93.4%), because genome mode
+            # counts only what miniprot aligned. Prefixed apart so the two
+            # can never be read as one number.
             # Matched BEFORE "compleasm" -- `in parts` tests tuple membership,
             # so "compleasm" does not match the directory "compleasm_genome",
             # and these rows were being silently dropped.

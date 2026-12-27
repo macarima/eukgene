@@ -375,10 +375,59 @@ def test_compleasm_detects_a_library_that_would_hit_the_dead_host(tmp_path):
     assert any("busco-data.ezlab.org" in p for p in problems)
 
     (lib / f"{lineage}.done").touch()
+
+    # Still not ready. v0.2.10 checks these two at start-up, before it reads
+    # -l, so a library staged perfectly for one clade reached for a eukaryota
+    # placement file against the dead host anyway. Measured on a real run; the
+    # old version of this test asserted readiness here and was wrong.
+    problems = mod.staged_lineage_problems(lib, lineage, "odb10")
+    assert any("placement_files.done" in p for p in problems), problems
+    assert any("eukaryota_odb10.done" in p for p in problems), problems
+
+    for marker in mod.startup_markers("odb10"):
+        (lib / marker).touch()
     assert mod.staged_lineage_problems(lib, lineage, "odb10") == []
 
     (d / "refseq_db.faa.gz").unlink()
     assert any("refseq_db" in p for p in mod.staged_lineage_problems(lib, lineage, "odb10"))
+
+
+def test_compleasm_startup_markers_follow_the_odb_version():
+    """The eukaryota marker is named after --odb, so it cannot be hardcoded."""
+    mod = _compleasm()
+    assert mod.startup_markers("odb12") == ("placement_files.done", "eukaryota_odb12.done")
+    assert mod.startup_markers("odb10") == ("placement_files.done", "eukaryota_odb10.done")
+
+
+def test_summarize_skips_inputs_that_are_not_under_eval(tmp_path):
+    """Benchmark TSVs share the input list and have no eval/ in their path.
+
+    Unguarded, parts.index("eval") raised ValueError and the whole report
+    failed after every tool had already run. Found on a real run.
+    """
+    summarize = _load_script("summarize_metrics.py")
+    stats = tmp_path / "s1" / "eval" / "gffcompare.stats"
+    stats.parent.mkdir(parents=True)
+    stats.write_text("#= Summary for dataset: x\n")
+    bench = tmp_path / "benchmark" / "tiberius.s1.tsv"
+    bench.parent.mkdir(parents=True)
+    bench.write_text("s\th:m:s\tmax_rss\n1\t0:00:01\t12.5\n")
+
+    class _In(list):
+        benchmarks = None
+
+    captured = {}
+
+    class _SM:
+        input = _In([str(stats), str(bench)])
+        output = type("o", (), {"tsv": str(tmp_path / "m.tsv"),
+                                "json": str(tmp_path / "m.json")})()
+        log = [str(tmp_path / "log")]
+
+    _SM.input.benchmarks = [str(bench)]
+    summarize.main(_SM)
+    rows = (tmp_path / "m.tsv").read_text()
+    assert "s1" in rows
 
 
 def test_compleasm_summary_parser_keeps_every_category():

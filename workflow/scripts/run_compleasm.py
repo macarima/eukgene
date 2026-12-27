@@ -11,11 +11,29 @@ comparable.
            miss genes". It needs no miniprot and no genome.
 
   genome   `compleasm run -a <genome>`  miniprot of the lineage's BUSCO
-           proteins against the assembly, purified with hmmsearch. This is a
-           property of the genome and is identical whatever we predict, so it
-           is the denominator: a BUSCO gene absent from the assembly is one
-           no predictor could have found. Reading the two together separates
-           "we missed it" from "it was not there".
+           proteins against the assembly, purified with hmmsearch. It is a
+           property of the genome and does not change with what we predict.
+
+DO NOT TREAT THE GENOME SCORE AS A CEILING
+------------------------------------------
+This docstring used to call the genome score "the denominator", on the
+reasoning that a BUSCO gene absent from the assembly is one no predictor
+could find. Measured on Tilletiopsis with fungi_odb12, that is wrong:
+
+    complete (S+D)   protein 1,067 (95.1%)   genome 1,048 (93.4%)
+
+The proteome scored HIGHER than the assembly. A ceiling cannot sit below the
+thing it bounds, so genome mode is not one. The reason is that genome mode
+only counts what miniprot aligned, so it misses BUSCO genes that are in fact
+present -- compleasm says as much itself, warning on the genome run that
+"results may not be reliable! We recommend reassessing the sample using
+BUSCO". Matching gene by gene is what actually separates the two questions:
+8 genes complete in the assembly but not in our prediction (7 missing, 1
+fragmented), 27 complete in the prediction only, 30 absent from both.
+
+So read the pair as two imperfect views, and compare per gene when the
+difference matters. Reporting "assembly 93.4%" as the achievable maximum
+would have understated the prediction it was supposed to bound.
 
 A CORRECTION, AND THE MISTAKE BEHIND IT
 ---------------------------------------
@@ -60,6 +78,16 @@ A staged lineage needs, under `<library>/`:
                           since odb12.2 carries its cutoffs differently
     <clade>_<odb>.done    empty marker
     file_versions.tsv     one manifest covers every ODB version
+    placement_files.done  empty marker
+    eukaryota_<odb>.done  empty marker
+
+The last two are NOT about the clade you asked for. v0.2.10 checks them at
+start-up, before it reads -l, and downloads whatever is absent -- so a library
+staged perfectly for `fungi` still failed on a placement file for eukaryota
+against the dead host. Placement files serve automatic lineage selection only,
+and we always name the lineage, so the markers may be empty and the data left
+out. Leave a README beside them saying so, or the markers will later be read
+as evidence that the data is there. Found by running it, not by reading it.
 
 We do NOT download it: the sets are 5-130 MB and which clade to take is a
 decision about the run. The official mirror at busco-data.s3.amazonaws.com
@@ -144,7 +172,33 @@ def staged_lineage_problems(library, lineage, odb):
     if not (library / "file_versions.tsv").exists():
         problems.append("file_versions.tsv is missing")
 
+    # Two more markers, unrelated to the lineage asked for. v0.2.10 checks
+    # these at START-UP, before it looks at -l, and downloads whatever is
+    # missing. So a library staged perfectly for `fungi` still died on
+    # list_of_reference_markers.eukaryota_odb10...tar.gz against the dead
+    # host -- a file that run never reads, because placement files are only
+    # used for automatic lineage selection and we always name the lineage.
+    # Measured on a real run; without these the whole staging recipe is
+    # useless.
+    for marker in startup_markers(odb):
+        if not (library / marker).exists():
+            problems.append(
+                f"{marker} is missing; compleasm checks for it at start-up, "
+                f"before it reads -l, and will try to download it"
+            )
+
     return problems
+
+
+def startup_markers(odb):
+    """Markers v0.2.10 requires regardless of which lineage is requested.
+
+    Empty files are enough: the marker is what suppresses the download, and
+    the payload is never read when the lineage is given explicitly. Stage them
+    alongside a README saying the data behind them is deliberately absent, or
+    someone will later read the marker as proof that it is present.
+    """
+    return ("placement_files.done", f"eukaryota_{odb}.done")
 
 
 def build_protein_command(proteins, outdir, lineage, library, threads, odb):
@@ -267,7 +321,8 @@ def main(snakemake):
             f"{listed}\n"
             "Without the .done marker compleasm reaches for busco-data.ezlab.org,\n"
             "so an incomplete library fails as a download error that hides the\n"
-            "real cause."
+            "real cause. The eukaryota and placement markers are needed even\n"
+            "when another lineage is named; empty files satisfy them."
         )
 
     outdir.mkdir(parents=True, exist_ok=True)
