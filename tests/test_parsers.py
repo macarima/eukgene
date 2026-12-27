@@ -540,3 +540,89 @@ def test_minimap2_preset_and_stringtie_flag_agree_on_read_type():
     mod = _rna()
     assert mod.resolve_long_reads({"rna": {"read_type": "short"}}) is False
     assert "-L" not in mod.build_command("a.bam", "o.gtf", 1, False)
+
+
+# --- clade_router ----------------------------------------------------------
+
+def _clade():
+    return _load_script("clade_router.py")
+
+
+def test_generic_lineages_cannot_select_a_model():
+    """eukaryota_odb12 is both the likeliest to be staged and the likeliest to
+    score well -- small, universal gene set -- so it must be excluded before
+    comparing, not after, or it wins on nearly every genome.
+    """
+    mod = _clade()
+    for generic in ("eukaryota", "eukaryota_odb12", "bacteria_odb12"):
+        model, reason = mod.model_for_lineage(generic)
+        assert model is None
+        assert reason, "a refusal must say why"
+
+    scores = {"eukaryota_odb12": 99.0, "fungi_odb12": 71.0}
+    assert mod.best_lineage(scores) == "fungi_odb12"
+    assert mod.best_lineage({"eukaryota_odb12": 99.0}) is None
+
+
+def test_lineage_mapping_marks_its_judgement_calls():
+    """A broader lineage mapped to a narrower model is an approximation, and
+    the call must carry that forward rather than present it as a lookup.
+    """
+    mod = _clade()
+    model, caveat = mod.model_for_lineage("fungi_odb12")
+    assert model == "fungi" and caveat is None, "an exact match needs no caveat"
+
+    model, caveat = mod.model_for_lineage("stramenopiles_odb12")
+    assert model == "diatoms"
+    assert caveat and "broader" in caveat, "the approximation must be stated"
+
+    model, reason = mod.model_for_lineage("nematoda_odb12")
+    assert model is None, "we ship no nematode model; do not invent one"
+    assert reason
+
+
+def test_taxid_mapping_prefers_the_specific_model():
+    """A mouse must get mammalia, not vertebrates: both are ancestors."""
+    mod = _clade()
+    mouse = [131567, 2759, 33208, 7711, 7742, 40674, 9989, 10066, 10088, 10090]
+    assert mod.ancestor_model_for_taxid(10090, mouse) == "mammalia"
+
+    chicken = [131567, 2759, 33208, 7711, 7742, 8782, 9031]
+    assert mod.ancestor_model_for_taxid(9031, chicken) == "vertebrates"
+
+    # nothing we ship covers it -> no model, rather than the nearest guess
+    amoeba = [131567, 2759, 554915, 5758]
+    assert mod.ancestor_model_for_taxid(5758, amoeba) is None
+
+
+def test_masking_variant_applies_to_mammalia_only():
+    """Only mammalia ships both variants; pairing the others would pick a model
+    that does not exist. See docs/masking.md.
+    """
+    mod = _clade()
+    assert mod.resolve_masking_variant("mammalia", True) == "mammalia_softmasking_v2"
+    assert mod.resolve_masking_variant("mammalia", False) == "mammalia_nosofttmasking_v2"
+    for other in ("fungi", "diatoms", "vertebrates", "angiosperms"):
+        assert mod.resolve_masking_variant(other, True) == other
+        assert mod.resolve_masking_variant(other, False) == other
+
+
+def test_clade_router_model_names_exist_on_disk():
+    """Every model this can return must be a vendored model_cfg, or the router
+    hands predict_chunk a name that fails only once inference starts.
+    """
+    from pathlib import Path as P
+    mod = _clade()
+    cfg_dir = P(__file__).resolve().parents[1] / "resources" / "tiberius_model_cfg"
+    available = {p.stem for p in cfg_dir.glob("*.yaml")}
+
+    returnable = set(mod.MAMMALIA_VARIANTS.values())
+    for model, _ in mod.LINEAGE_TO_MODEL.values():
+        if model != "mammalia":
+            returnable.add(model)
+    for model in mod.MODEL_TAX_IDS:
+        if model != "mammalia":
+            returnable.add(model)
+
+    missing = returnable - available
+    assert not missing, f"router can return models with no model_cfg: {missing}"
