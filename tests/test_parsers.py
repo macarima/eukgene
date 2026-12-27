@@ -220,3 +220,58 @@ def test_a_large_gene_surplus_is_flagged_not_welcomed(tmp_path):
            / "compare_baseline.py").read_text()
     assert "report-only-drift" in src
     assert "abs(delta) > tol" in src
+
+
+# ------------------------------------------------------------------ omark
+
+def _load_script(name):
+    import importlib.util
+    path = Path(__file__).resolve().parents[1] / "workflow" / "scripts" / name
+    spec = importlib.util.spec_from_file_location(name[:-3], path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_omark_uses_oma_data_not_busco(tmp_path):
+    """OMArk needs an OMAmer database from OMA, not BUSCO lineage data.
+
+    Recorded as a test because this project asserted the opposite: OMArk was
+    listed as blocked on the busco-data.ezlab.org outage, and the two sources
+    were never connected. It cost the better part of a day of not implementing
+    something that was never blocked.
+    """
+    om = _load_script("run_omark.py")
+    assert "omabrowser.org" in om.__doc__
+    assert "does NOT use BUSCO" in om.__doc__
+
+    db = tmp_path / "LUCA.h5"
+    db.write_text("x")
+    assert om.resolve_database(str(db)) == db
+    assert om.resolve_database(None) is None
+    assert om.resolve_database(str(tmp_path / "absent.h5")) is None
+
+
+def test_omark_commands_name_both_steps():
+    """omamer search then omark; the search is a separate tool, which is why the
+    conda env must carry both."""
+    om = _load_script("run_omark.py")
+    search = om.build_search_command("db.h5", "p.fa", "out.omamer", threads=4)
+    assert search[:2] == ["omamer", "search"]
+    assert "--db" in search and "--query" in search
+    assert search[search.index("--nthreads") + 1] == "4"
+
+    run = om.build_omark_command("db.h5", "out.omamer", "outdir")
+    assert run[0] == "omark"
+    assert run[run.index("-d") + 1] == "db.h5"
+
+    env = (Path(__file__).resolve().parents[1] / "workflow" / "envs" / "omark.yaml").read_text()
+    assert "omamer" in env and "omark" in env
+
+
+def test_omark_refuses_to_invent_an_empty_summary(tmp_path):
+    """A zero from a missing summary is indistinguishable from a real zero."""
+    om = _load_script("run_omark.py")
+    assert om.find_summary(tmp_path) is None
+    (tmp_path / "proteins.sum").write_text("Number of complete genes: 100\n")
+    assert om.find_summary(tmp_path).name == "proteins.sum"

@@ -150,6 +150,17 @@ evaluate:
   gffcompare: true
   compleasm: true
   omark: true
+  # Path to an OMAmer database from https://omabrowser.org/oma/current/
+  # (for example LUCA.h5, or a smaller clade-level database).
+  #
+  # OMArk uses OMA data, NOT BUSCO data — those are separate sources, and an
+  # earlier note in this project wrongly treated OMArk as blocked by the BUSCO
+  # server outage.
+  #
+  # Not downloaded automatically: the files are tens of gigabytes, the
+  # clade-level choice is the user's, and fetching that much data in the middle
+  # of an annotation run is not a decision the pipeline should take.
+  omark_db: null
   compleasm_lineage: auto   # auto resolves from the clade call
   # Stage 1 gate: reproduced Tiberius F1 must land within this many points of
   # the published per-species numbers in benchmarks/.

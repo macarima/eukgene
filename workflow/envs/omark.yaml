@@ -1,2 +1,5 @@
+# OMArk needs omamer alongside it: the search step is a separate tool.
 channels: [conda-forge, bioconda]
-dependencies: [omark]
+dependencies:
+  - omark
+  - omamer
