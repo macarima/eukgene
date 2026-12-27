@@ -19,7 +19,8 @@ def _resolve(cmd):
     args = [str(a) for a in cmd[1:]]
     if os.name == "nt":
         # StringTie and gffcompare split paths at "/" only. Windows accepts it too.
-        args = [a.replace("\\", "/") for a in args]
+        # Paths only: a backslash can mean something in other arguments.
+        args = [a.replace("\\", "/") if os.path.isdir(os.path.dirname(a)) else a for a in args]
     return [exe, *args]
 
 

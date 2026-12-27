@@ -5,6 +5,7 @@ the Linux and the Windows run see identical input.
 
     python make_testdata.py OUT_DIR
 """
+import gzip
 import random
 import sys
 from pathlib import Path
@@ -75,6 +76,24 @@ def main(out):
             fa.write(f">chr{chrom}\n")
             for i in range(0, len(seq), 60):
                 fa.write(seq[i:i + 60] + "\n")
+    illumina_pairs(seq, out)
+
+
+def illumina_pairs(genome, out, n=20000):
+    """Short pairs whose fragments are often shorter than the read: the adapter shows."""
+    rng = random.Random(11)
+    a1, a2 = "AGATCGGAAGAGCACACGTCTGAACTCCAGTCA", "AGATCGGAAGAGCGTCGTGTAGGGAAAGAGTGT"
+    with gzip.GzipFile(out / "R1.fq.gz", "wb", mtime=0) as one, gzip.GzipFile(out / "R2.fq.gz", "wb", mtime=0) as two:
+        for i in range(n):
+            size = max(20, int(rng.gauss(170, 60)))
+            at = rng.randrange(len(genome) - size)
+            fragment = genome[at:at + size]
+            for fh, seq, adapter in ((one, fragment, a1), (two, revcomp(fragment), a2)):
+                read = (seq + adapter + "G" * 150)[:150]
+                read = "".join(rng.choice("ACGTN") if rng.random() < 0.01 else c for c in read)
+                tail = rng.randrange(60)
+                qual = "F" * (150 - tail) + "".join(rng.choice("#,:F") for _ in range(tail))
+                fh.write(f"@A00111:1:X:1:{i}:1:1\n{read}\n+\n{qual}\n".encode())
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ BIN=$(cd "$1" && pwd) DATA=$(cd "$2" && pwd) ST=$(cd "$3" && pwd)
 mkdir -p "$4"; cd "$4"
 RUN=${RUN:-}; X=; [ ! -f "$BIN/minimap2.exe" ] || X=.exe
 run() { local t=$1; shift; $RUN "$BIN/$t$X" "$@"; }
-cp "$DATA"/{genome.fa,reads.fq,prot.fa} .
+cp "$DATA"/{genome.fa,reads.fq,prot.fa,R1.fq.gz,R2.fq.gz} .
 
 echo "minimap2, miniprot"
 run minimap2 -ax splice -t 4 genome.fa reads.fq 2>/dev/null | grep -v '^@PG' > aln.sam
@@ -40,6 +40,13 @@ echo "red"
 mkdir -p red_in red_msk red_rpt; cp genome.fa red_in/
 run Red -gnm red_in -msk red_msk -rpt red_rpt > /dev/null
 
+echo "fastp"
+run fastp -w 4 -2 -c -i R1.fq.gz -I R2.fq.gz -o t1.fq.gz -O t2.fq.gz -j pe.json -h pe.html 2>/dev/null
+run fastp -w 1 -p -i R1.fq.gz -o se.fq -j se.json -h se.html 2>/dev/null
+for f in t1 t2; do gzip -dc $f.fq.gz > $f.fq; done
+# The report contains the time and the command as it was typed.
+sed -i -E 's/[0-9]{4}-[0-9]{2}-[0-9]{2}\s+[0-9]{2}:[0-9]{2}:[0-9]{2}//; s/fastp\.exe/fastp/g; s#[^ "<>]*[/\\]fastp #fastp #g' ./*.html ./*.json
+
 echo "stringtie's own regression set"
 while IFS='|' read -r out args; do
   (cd "$ST" && run stringtie $args < /dev/null) | grep -v '^#' > "$out.gtf"
@@ -64,6 +71,10 @@ run minimap2 -ax splice -t 4 "한글 폴더/genome.fa" reads.fq 2>/dev/null | gr
 run stringtie -L -o "한글 폴더/st.gtf" "한글 폴더/aln.bam"
 grep -v '^#' "한글 폴더/st.gtf" | cmp - st.gtf
 sed -i '/^#/d' "한글 폴더/st.gtf"
+run fastp -w 4 -2 -c -i R1.fq.gz -I R2.fq.gz -o "한글 폴더/정리 1.fq.gz" -O "한글 폴더/정리 2.fq.gz" \
+  -j "한글 폴더/보고.json" -h "한글 폴더/보고.html" 2>/dev/null
+cmp "한글 폴더/정리 1.fq.gz" t1.fq.gz; cmp "한글 폴더/정리 2.fq.gz" t2.fq.gz
+rm "한글 폴더"/보고.*
 
 echo "an error ends the program instead of waiting for a click"
 code=0; run stringtie -L no-such-file.bam > /dev/null 2>&1 < /dev/null || code=$?

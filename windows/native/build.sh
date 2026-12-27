@@ -1,7 +1,7 @@
 #!/bin/bash
 # Cross-compiles the external tools for native 64-bit Windows, from Linux.
 #
-#   apt install g++-mingw-w64-x86-64-posix libz-mingw-w64-dev autoconf git
+#   apt install g++-mingw-w64-x86-64-posix libz-mingw-w64-dev autoconf cmake nasm git
 #   windows/native/build.sh [TOOL...]
 #
 # Output: windows/native/build/bin/*.exe. Each depends only on DLLs that ship
@@ -23,6 +23,10 @@ declare -A REPO=(
   [gclib]="gpertea/gclib f4bb73f0c3b9240f899ec64bbffaac0c5136ad37"
   [samtools]="samtools/samtools da72567097265a61650a081c9f68d4a9f45bd105"
   [htslib]="samtools/htslib 36f20e7c1f0bd4d094c4e91836f757caef16475a"
+  [fastp]="OpenGene/fastp ee125a52fddae9d8189e13cd8a33ad04988a1351"
+  [isa-l]="intel/isa-l 7c3479e0a9dac17f448603ec1ad64c7c625f530c"
+  [libdeflate]="ebiggers/libdeflate d168ceba9e89e6db03f463dfb0b05e1cf5dd2cf3"
+  [highway]="google/highway 2607d3b5b0113992fe84d3848859eae13b3b52c1"
   [Red]="BioinformaticsToolsmith/Red 8fce7b1b7ac724ad92d723318008e06f984f20d7"
 )
 
@@ -136,7 +140,34 @@ build_red() {
   $CXX $(find ../bin -name '*.o') $SHIM -fopenmp $LD -o "$B/Red.exe"
 }
 
-for t in ${*:-minimap2 miniprot samtools stringtie gffcompare gffread red}; do
+cmake_lib() {
+  local d=$1 V=-Wa,-muse-unaligned-vector-move; shift
+  cmake -S "$S/$d" -B "$O/$d" -Wno-dev -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=x86_64 \
+    -DCMAKE_C_COMPILER=$CC -DCMAKE_CXX_COMPILER=$CXX -DCMAKE_BUILD_TYPE=Release \
+    -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DCMAKE_C_FLAGS="$V" -DCMAKE_CXX_FLAGS="$V" "$@" > /dev/null
+  make -s $J -C "$O/$d" > /dev/null
+}
+
+build_fastp() {
+  fetch isa-l; fetch libdeflate; fetch highway; fetch fastp; cd "$S/fastp"
+  make -s $J -C "$S/isa-l" -f Makefile.unx arch=mingw host_cpu=x86_64 CC=$CC AR=$P-ar lib > /dev/null
+  cmake_lib libdeflate -DLIBDEFLATE_BUILD_SHARED_LIB=OFF -DLIBDEFLATE_BUILD_GZIP=OFF
+  cmake_lib highway -DHWY_ENABLE_TESTS=OFF -DHWY_ENABLE_EXAMPLES=OFF -DHWY_ENABLE_CONTRIB=OFF
+  git checkout -q .; git apply "$H/shim/fastp.patch"
+  # Base counts and file positions are kept in `long`, which is 32 bits here:
+  # wrong beyond 2 billion bases, less than one ordinary sequencing run.
+  sed -i -E 's/\blong long\b/long/g; s/\blong\b/long long/g; s/\b(0x)?([0-9]+)L\b/\1\2LL/g; s/\bftell\(/_ftelli64(/g; s/\bfseek\(/_fseeki64(/g' src/*.cpp src/*.h
+  mkdir -p include/isa-l; cp "$S"/isa-l/include/*.h include/isa-l/
+  # GCC cannot align 32-byte vectors on the Windows stack, so AVX2 code would crash
+  # without the assembler option.
+  printf '%s\n' src/*.cpp "$H/shim/fastp_port.cpp" | xargs -P "$(nproc)" -I{} $CXX -std=c++11 -O3 -w $DEF -I"$H/shim" -I. -Iinc \
+    -Iinclude -I"$S/libdeflate" -I"$S/highway" -Wa,-muse-unaligned-vector-move \
+    -c {}
+  $CXX ./*.o $SHIM -o "$B/fastp.exe" "$(find "$S/isa-l" -name isa-l.a)" \
+    "$(find "$O/libdeflate" -name 'libdeflate*.a')" "$(find "$O/highway" -name libhwy.a)" $LD -lpthread
+}
+
+for t in ${*:-minimap2 miniprot samtools stringtie gffcompare gffread red fastp}; do
   echo "== $t"; (build_"$t")
 done
 ls -l "$B"
