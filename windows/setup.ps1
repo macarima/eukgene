@@ -67,6 +67,10 @@ if (-not (Test-Path -LiteralPath "$home_\tiberius.py")) {
 $yaml = "predictors:`n  tiberius:`n    home: $(ConvertTo-Json $home_)`n"
 [IO.File]::WriteAllText("$Dir\local.yaml", $yaml)  # UTF-8 without a byte order mark
 
+# Its code runs from the folder, but it looks up its own version as a package.
+& $uv pip install --python $py --no-deps $home_; Check 'Installing Tiberius'
+
 $env:PYTHONUTF8 = '1'
+& $py "$home_\tiberius.py" --help | Out-Null; Check 'Starting Tiberius'
 & $py -c "import tensorflow, bricks2marble, hidten, snakemake; print('TensorFlow', tensorflow.__version__)"; Check 'The test import'
 Write-Host "Installed in $Dir"

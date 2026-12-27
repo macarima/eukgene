@@ -51,6 +51,7 @@ jobs:
           pip install -q --no-deps bricks2marble==0.2.0 hidten==1.0.0
           git clone -q https://github.com/Gaius-Augustus/Tiberius ~/Tiberius
           git -C ~/Tiberius checkout -q "$(sed -nE 's/^ +commit: *([0-9a-f]{40}).*/\1/p' config/fork.yaml)"
+          pip install -q --no-deps ~/Tiberius
       - run: |
           curl -sSf -o genome.fa "$GENOME"
           printf 'sample\tspecies\tclade\tmodel_cfg\tgenome_mb\tfasta\nyeast\tS. cerevisiae\tFungi\tfungi\t0.23\tgenome.fa\n' > samples.tsv
