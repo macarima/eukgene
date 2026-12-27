@@ -396,3 +396,79 @@ group limit are chosen together because they come out of the same budget.
 sequence exceeds the limit. Edaphochlamys is consistent with it but its own
 sequences are all short, so the case has never been run. This must be measured
 before the vertebrate test set.
+
+## Retraction: the group limit does NOT bound a single long sequence
+
+The section above says `--group_size_limit` bounds inference memory and that a
+250 Mb chromosome therefore does not need 250 Mb worth of memory. The first half
+is true only for assemblies of short sequences. **The second half is wrong**, and
+the guard built on it gave false assurance on exactly the genomes it was added
+for.
+
+Measured. One genome consisting of a single 7.44 Mb sequence:
+
+| group limit | peak | wall |
+|---|---|---|
+| 100 Mb (above the sequence) | 14.1 GiB | 1:51 |
+| 1 Mb (a seventh of the sequence) | 13.9 GiB | 1:49 |
+
+Dropping the limit sevenfold below the sequence length moved peak memory by
+0.2 GiB. Predictions were identical.
+
+The mechanism, from `bricks2marble` 0.2.0 `io/fasta.py`:
+
+```python
+gs += (1 + (idx[i][3] - 1) // T) * T
+i += 1
+if group_size_limit is not None and gs > group_size_limit:
+    group_overflow = True
+    break
+```
+
+The sequence is added, *then* the limit is tested. Its own docstring says a new
+group starts "once the limit is **surpassed**". So a group can exceed the limit
+by one whole padded sequence, and the worst case is `limit + longest`, never
+`limit`.
+
+**How the earlier conclusion survived.** Lowering the limit on Tilletiopsis did
+reduce peak — 20.9, 15.3, 11.4 GiB at 100, 2 and 0.5 Mb — which reads as the
+limit working. But its longest sequence is 1.09 Mb, so what shrank was the
+grouping of the *short* sequences. The 2 Mb setting is above that sequence and
+tests nothing. Only an isolated long sequence distinguishes the two
+explanations, and no genome measured had one until this run.
+
+### What changed
+
+- `longest_sequence_mb()` is subtracted from the budget inside `group_limit_mb`,
+  so the batch search and the declared memory stay one answer.
+- Unknown is announced, never read as zero. On a fresh run there is no `.fai`, so
+  the load-time figure is a lower bound and says so.
+- `predict_chunk.check_group_memory()` re-checks against the chunk on disk and
+  fails before the model loads. That check, not the estimate, is what stops a
+  doomed run.
+- It names the term that overran. Blaming the sequence when the batch alone
+  exceeds the budget would repeat the mistake it exists to correct.
+
+### The unmeasured extrapolation, which is now the product question
+
+By the fitted 218 MB/Mb slope, one chromosome alone would need:
+
+| chromosome | batch 16 | batch 4 | batch 1 |
+|---|---|---|---|
+| 50 Mb | 30.5 GiB | 17.7 GiB | 14.5 GiB |
+| 100 Mb | 41.2 GiB | 28.3 GiB | 25.1 GiB |
+| 250 Mb | 73.1 GiB | 60.2 GiB | 57.0 GiB |
+
+Against laptop 14 GB, desktop 28 GB and gaming 44 GB, a 100 Mb chromosome
+exceeds every shipped profile even at batch 1 — and vertebrate chromosomes run
+100–250 Mb.
+
+**Treat this table as an extrapolation, not a measurement.** The slope was fitted
+on grouped short sequences, and the longest single sequence ever measured is
+7.44 Mb, which the model overpredicts by 7.4 GiB (21.5 predicted against 14.1
+measured). It may overpredict long sequences by a wide margin too. What is
+established is the direction and the mechanism, not the figures.
+
+Measuring one real long chromosome is now the highest-value measurement
+outstanding, because it decides whether vertebrates are reachable on consumer
+hardware at all. Until then nothing should claim they are.

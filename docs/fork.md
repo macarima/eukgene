@@ -140,13 +140,13 @@ wrong:
    genome measured so far has short sequences, so the case is inferred. See
    docs/hardware.md.
 
-   This does **not** need a vertebrate, which is how it was first written up
-   here. It needs only `sequence length > group limit`, so lowering the limit on
-   a genome we already have tests it: Tilletiopsis at `--group_size_limit`
-   100000000 (control), 2000000 and 500000. If peak tracks the limit downward,
-   grouping bounds memory regardless of sequence length. If it stays flat, the
-   memory model is wrong for every assembly with a chromosome over the limit,
-   and the batch-size guard is giving false assurance on exactly those genomes.
+   **MEASURED, and the answer is no.** A genome of one 7.44 Mb sequence peaked
+   at 14.1 GiB with a 100 Mb limit and 13.9 GiB with a 1 Mb limit — a sevenfold
+   drop below the sequence length moved it 0.2 GiB. `bricks2marble` adds a
+   sequence and only then tests the limit, so a group can exceed it by one whole
+   sequence. The memory model now carries the longest-sequence term and
+   `predict_chunk` refuses a chunk it cannot hold. See docs/hardware.md for the
+   retraction and for what it implies about vertebrates, which is unresolved.
 
 3. **That the baseline was reproduced unchunked.** Confirmed from the run logs:
    all nine genomes ran whole, at the default 100 Mb `group_size_limit`. A

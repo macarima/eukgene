@@ -341,6 +341,75 @@ def memory_budget_mb():
     return budget if isinstance(budget, (int, float)) and budget > 0 else None
 
 
+def longest_sequence_mb(sample=None):
+    """Mb of the longest single sequence we must assume lands in one group.
+
+    REQUIRED, not optional. bricks2marble adds a sequence to the group and only
+    then tests the limit (`io/fasta.py`: `gs += padded; if gs > limit: break`),
+    and its own docstring says a new group starts "once the limit is
+    surpassed". So a group can exceed the limit by one whole padded sequence,
+    and the worst-case group is `limit + longest`, never `limit`.
+
+    Measured, which is why this exists: a genome of one 7.44 Mb sequence peaked
+    at 14.1 GiB with a 100 Mb limit and 13.9 GiB with a 1 Mb limit. Lowering the
+    limit sevenfold below the sequence length changed nothing, because the
+    sequence cannot be cut. The earlier reading — that Tilletiopsis's peak fell
+    from 20.9 to 11.4 GiB as the limit dropped — looked like the limit working,
+    but its longest sequence is only 1.09 Mb, so what shrank was the grouping of
+    the SHORT sequences.
+
+    Read from a .fai if one exists, else from config. Returning None means we do
+    not know, and callers must say so rather than assume zero: assuming zero is
+    exactly the error this function was written to end.
+    """
+    configured = config["predictors"]["tiberius"].get("max_sequence_mb")
+    if configured:
+        return float(configured)
+    if sample is None:
+        return None
+    try:
+        # Not genome(), which takes wildcards. Both candidate paths are checked
+        # because masking decides which one prediction reads.
+        candidates = [
+            WORK / sample / "mask" / "genome.softmasked.fa.fai",
+            WORK / sample / "genome.fa.fai",
+        ]
+        fai = next((c for c in candidates if c.exists()), None)
+        if fai is not None:
+            longest = max(int(line.split("\t")[1]) for line in
+                          fai.read_text().splitlines() if line.strip())
+            return longest / 1_000_000.0
+    except (OSError, ValueError, IndexError):
+        return None
+    return None
+
+
+def worst_case_longest_mb():
+    """The largest 'longest sequence' over the samples in play, or None.
+
+    None is the usual answer on a fresh run: the genome has not been downloaded
+    yet, so there is no index to read. That is precisely why this must not be
+    allowed to read as zero. The load-time figure is then a LOWER BOUND, and
+    predict_chunk re-checks against the chunk it is actually given, where the
+    FASTA does exist. See check_group_memory() there — that check, not this
+    estimate, is what stops a run that cannot fit.
+    """
+    values = [longest_sequence_mb(s) for s in SAMPLES]
+    known = [v for v in values if v]
+    if not known:
+        _warn_once(
+            "longest-sequence-unknown",
+            "the longest sequence in the assembly is not known at workflow load "
+            "(no .fai yet, and predictors.tiberius.max_sequence_mb is unset), so "
+            "the declared memory for predict_chunk is a LOWER BOUND. A group can "
+            "exceed --group_size_limit by one whole sequence, so a genome with a "
+            "long chromosome needs more than this figure. predict_chunk re-checks "
+            "per chunk and fails before loading the model; set max_sequence_mb to "
+            "have the budget account for it up front.")
+        return None
+    return max(known)
+
+
 def group_limit_mb(batch_size, budget):
     """Mb of sequence Tiberius may hold in one group, for this budget.
 
@@ -369,7 +438,13 @@ def group_limit_mb(batch_size, budget):
     than the group limit has not been run. This must be measured before the
     vertebrate test set, whose chromosomes are 100-250 Mb.
     """
-    available = budget * 0.9 - batch_size * MB_PER_BATCH_UNIT - MEM_MARGIN_MB
+    # The longest sequence comes out of the budget FIRST, because it is the one
+    # term no setting can reduce: the limit cannot cut a sequence. Subtracting it
+    # here rather than adding it to the declaration afterwards is what keeps the
+    # batch search and the declared memory one answer instead of two.
+    longest_mb = worst_case_longest_mb() or 0.0
+    available = (budget * 0.9 - batch_size * MB_PER_BATCH_UNIT - MEM_MARGIN_MB
+                 - longest_mb * MB_PER_CHUNK_MB)
     return available / MB_PER_CHUNK_MB
 
 
@@ -403,7 +478,10 @@ def predicted_peak_mb(batch_size):
     budget only when the MIN_GROUP_MB floor binds, which is exactly the case that
     should be refused.
     """
-    return int(batch_size * MB_PER_BATCH_UNIT + chunk_mem_mb(batch_size) + MEM_MARGIN_MB)
+    longest_mb = worst_case_longest_mb()
+    extra = (longest_mb or 0.0) * MB_PER_CHUNK_MB
+    return int(batch_size * MB_PER_BATCH_UNIT + chunk_mem_mb(batch_size)
+               + extra + MEM_MARGIN_MB)
 
 
 def resolve_batch_size():

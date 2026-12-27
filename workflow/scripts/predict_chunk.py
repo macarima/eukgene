@@ -58,6 +58,74 @@ MEM_MARGIN_MB = 2800
 MIN_GROUP_BASES = 5_000_000
 
 
+def longest_sequence_bases(fasta_path):
+    """Longest single sequence in a FASTA, by one pass. No index required."""
+    longest = 0
+    current = 0
+    with open(fasta_path, "rb") as handle:
+        for line in handle:
+            if line.startswith(b">"):
+                longest = max(longest, current)
+                current = 0
+            else:
+                current += len(line.strip())
+    return max(longest, current)
+
+
+def check_group_memory(fasta_path, mem_mb, batch_size, seq_len):
+    """Refuse a chunk whose longest sequence cannot fit the budget.
+
+    This is the check that matters, and the load-time estimate in common.smk is
+    not a substitute: on a fresh run the genome does not exist yet, so the
+    longest sequence is unknown there. Here the chunk is on disk.
+
+    Why the longest sequence and not the group limit: bricks2marble adds a
+    sequence to the group and only then tests the limit, so a group can exceed
+    it by one whole padded sequence. Measured — a genome of one 7.44 Mb sequence
+    peaked at 14.1 GiB with a 100 Mb limit and 13.9 GiB with a 1 Mb limit.
+    Lowering the limit sevenfold below the sequence changed nothing, because the
+    sequence cannot be cut. Any guard keyed on the limit alone is false comfort
+    on exactly the assemblies where it matters.
+
+    Fails before the model loads, so the cost is seconds rather than the hour it
+    takes to reach an OOM.
+    """
+    if not mem_mb:
+        return
+    longest = longest_sequence_bases(fasta_path)
+    padded = (1 + (longest - 1) // seq_len) * seq_len if longest else 0
+    batch_term = batch_size * MB_PER_BATCH_UNIT + MEM_MARGIN_MB
+    sequence_term = (padded / 1_000_000.0) * MB_PER_GROUP_MB
+    floor_mb = batch_term + sequence_term
+    if floor_mb <= mem_mb:
+        return
+
+    # Name the term that actually overran. Blaming the sequence when the batch
+    # alone exceeds the budget sends the reader to the wrong lever, which is the
+    # same mistake the group-limit advice made.
+    if batch_term > mem_mb:
+        raise SystemExit(
+            f"batch_size {batch_size} needs about {batch_term:.0f} MB before any "
+            f"sequence is read, against a {mem_mb} MB budget. This chunk's "
+            f"longest sequence ({longest/1e6:.1f} Mb) is not the problem. "
+            f"resolve_batch_size() in common.smk should have reduced the batch "
+            f"to fit this budget, so reaching this message means the rule's "
+            f"mem_mb and the configured batch_size disagree.")
+
+    raise SystemExit(
+        f"this chunk's longest sequence is {longest/1e6:.1f} Mb, which "
+        f"bricks2marble cannot split, so one group must hold "
+        f"{padded/1e6:.1f} Mb ({sequence_term:.0f} MB). With batch_size "
+        f"{batch_size} ({batch_term:.0f} MB) that needs about {floor_mb:.0f} MB "
+        f"against a {mem_mb} MB budget.\n"
+        f"--group_size_limit will NOT fix this: the limit is tested after a "
+        f"sequence is added, so a group can exceed it by one whole sequence. "
+        f"Measured directly: dropping the limit sevenfold below a 7.44 Mb "
+        f"sequence moved peak memory by 0.2 GiB.\n"
+        f"Lower predictors.tiberius.batch_size, raise the budget, or use a "
+        f"machine with more memory.")
+
+
 def group_size_limit_for(mem_mb, batch_size=16):
     """Bases Tiberius may group at once, so that peak memory fits mem_mb.
 
@@ -236,6 +304,13 @@ def main(snakemake):
         entrypoint=entrypoint,
     )
     id_prefix = f"{snakemake.wildcards.sample}_c{snakemake.wildcards.chunk}_"
+
+    check_group_memory(
+        snakemake.input.fasta,
+        snakemake.resources.get("mem_mb"),
+        batch_size or 16,
+        int(snakemake.params.seq_len),
+    )
 
     env = dict(os.environ)
     if not use_gpu:

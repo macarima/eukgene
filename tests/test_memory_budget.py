@@ -376,3 +376,81 @@ def test_impossible_budget_names_the_chunk_as_the_lever():
     fix is a smaller chunk, which costs only time."""
     common = (RULES / "common.smk").read_text()
     assert "chunk_bases" in common.split("cannot hold even batch_size=1")[1][:400]
+
+
+# ------------------------------------------- the longest sequence, which the
+# ------------------------------------------- group limit cannot cut
+
+def test_the_longest_sequence_cannot_be_assumed_away():
+    """bricks2marble tests the group limit AFTER adding a sequence, so a group
+    can exceed it by one whole sequence. Measured: a genome of one 7.44 Mb
+    sequence peaked at 14.1 GiB with a 100 Mb limit and 13.9 GiB with a 1 Mb
+    limit — a sevenfold drop below the sequence length moved it 0.2 GiB.
+
+    The failure this guards is specific: a guard keyed on the group limit alone
+    reads as safe on exactly the assemblies where it is not.
+    """
+    common = (RULES / "common.smk").read_text()
+    assert "def longest_sequence_mb(" in common
+    assert "def worst_case_longest_mb(" in common
+    # It must come out of the budget inside group_limit_mb, not be added to the
+    # declaration afterwards; otherwise the search and the declaration disagree.
+    assert "- longest_mb * MB_PER_CHUNK_MB" in common
+
+
+def test_an_unknown_longest_sequence_is_announced_not_treated_as_zero():
+    """On a fresh run there is no .fai, so the honest answer is 'unknown'.
+    Silently reading that as zero is the bug, not the fallback."""
+    common = (RULES / "common.smk").read_text()
+    assert "longest-sequence-unknown" in common
+    assert "LOWER BOUND" in common
+
+
+def test_a_chunk_whose_longest_sequence_cannot_fit_is_refused(tmp_path):
+    pc = _load("predict_chunk.py")
+    fasta = tmp_path / "chunk.fa"
+    fasta.write_text(">big\n" + ("ACGT" * 500_000 + "\n") * 4)  # 8 Mb, one seq
+
+    assert pc.longest_sequence_bases(fasta) == 8_000_000
+
+    # Budgets chosen so the BATCH term fits and only the sequence overruns —
+    # otherwise this would test the batch path and report a false pass.
+    pc.check_group_memory(fasta, 28000, 16, 100080)
+    pc.check_group_memory(fasta, 12000, 4, 100080)
+    with pytest.raises(SystemExit) as excinfo:
+        pc.check_group_memory(fasta, 8000, 4, 100080)
+
+    message = str(excinfo.value)
+    assert "cannot split" in message
+    # It must not send the user to the knob that cannot move the number.
+    assert "will NOT fix this" in message
+    assert "batch_size" in message
+
+
+def test_the_chunk_guard_is_a_no_op_without_a_budget(tmp_path):
+    """No declared budget means nothing to check against, not a refusal."""
+    pc = _load("predict_chunk.py")
+    fasta = tmp_path / "c.fa"
+    fasta.write_text(">s\n" + "ACGT" * 10 + "\n")
+    pc.check_group_memory(fasta, None, 16, 100080)
+    pc.check_group_memory(fasta, 0, 16, 100080)
+
+
+def test_many_short_sequences_do_not_trip_the_chunk_guard(tmp_path):
+    """The guard keys on the LONGEST sequence, not the chunk's total. A chunk of
+    many short contigs is exactly the case the group limit does handle."""
+    pc = _load("predict_chunk.py")
+    fasta = tmp_path / "c.fa"
+    with fasta.open("w") as fh:
+        for i in range(200):
+            fh.write(f">ctg{i}\n" + ("ACGT" * 2500 + "\n"))  # 10 kb each, 2 Mb
+    assert pc.longest_sequence_bases(fasta) == 10_000
+    # batch 4 is what a 14 GB budget actually resolves to; at batch 16 the batch
+    # term alone overruns and the guard must say so rather than blame the chunk.
+    pc.check_group_memory(fasta, 14000, 4, 100080)
+
+    with pytest.raises(SystemExit) as excinfo:
+        pc.check_group_memory(fasta, 14000, 16, 100080)
+    message = str(excinfo.value)
+    assert "is not the problem" in message
+    assert "before any sequence is read" in message
