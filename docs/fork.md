@@ -111,9 +111,25 @@ wrong:
    vs 9:31) and buys roughly 40% off the peak.
 
    Caveat on scope: the comparison used a plain sequential splitter, not
-   `split_genome.py`, and no sequence exceeded the target. Our own splitter's
-   largest-first packing still needs its own check, and so does the
-   longer-than-target case in item 2.
+   `split_genome.py`, and no sequence exceeded the target.
+
+   `split_genome.py`'s own packing is now covered by `tests/test_split_genome.py`,
+   which builds an assembly with one sequence longer than the chunk target and
+   checks that nothing is cut, duplicated or silently dropped, that the only
+   over-target chunk is the single oversized sequence, and that written bytes
+   match the index. Packing filled its bins to 99/100/98%. Those tests cannot
+   show that Tiberius agrees — that still needs a run.
+
+   One contract pinned while writing them: `plan_chunks` lists records
+   largest-first, `write_chunk` emits them in **file** order. Same set, different
+   order. Harmless for predictions, but anything that later assumes the
+   manifest's order is the file's order would be wrong.
+
+   A genome's last chunk holds the remainder and can be nearly empty (4% of
+   target in the fixture), paying a full model load for very little sequence.
+   Not corrected, because chunk size no longer drives memory — the group limit
+   does — so folding the remainder into the previous chunk is now cheap. Left
+   alone until after the first end-to-end run, to avoid adding a variable to it.
 
    **It did surface a real bug, in the prefixing rather than the splitting.**
    See "Upstream's --id_prefix is unusable for GFF3" below.
@@ -122,8 +138,15 @@ wrong:
    oversized chunk. The measured series says Tiberius's `--group_size_limit`,
    not sequence length, bounds the peak — which makes that safe — but every
    genome measured so far has short sequences, so the case is inferred. See
-   docs/hardware.md. Run one genome with a chromosome longer than the group
-   limit before the vertebrate test set.
+   docs/hardware.md.
+
+   This does **not** need a vertebrate, which is how it was first written up
+   here. It needs only `sequence length > group limit`, so lowering the limit on
+   a genome we already have tests it: Tilletiopsis at `--group_size_limit`
+   100000000 (control), 2000000 and 500000. If peak tracks the limit downward,
+   grouping bounds memory regardless of sequence length. If it stays flat, the
+   memory model is wrong for every assembly with a chromosome over the limit,
+   and the batch-size guard is giving false assurance on exactly those genomes.
 
 3. **That the baseline was reproduced unchunked.** Confirmed from the run logs:
    all nine genomes ran whole, at the default 100 Mb `group_size_limit`. A
