@@ -119,26 +119,72 @@ def max_batch_size(native_windows):
     return MAX_BATCH_SIZE_NATIVE_WINDOWS if native_windows else None
 
 
-def group_cost_mb(group_mb):
+# NATIVE WINDOWS NEEDS ITS OWN COEFFICIENTS, and leaving it on the WSL ones was
+# not the safe choice I took it for. Measured peaks, native, seq_len 100080:
+#
+#   group 1.52 Mb   batch 2 1638   4 2253   8 3789   12 6246   16 7373  MB
+#   group 4.94 Mb                  4 2560   8 4096   16 7475         MB
+#
+# Two things fall out. Batch dominates and the group barely matters -- batch 16
+# costs 7373 MB at 1.52 Mb and 7475 MB at 4.94 Mb, essentially flat, where the
+# WSL fit has the group as the largest term. And the whole native curve sits far
+# below WSL: 2560 against 10.3 GiB at batch 4 on the same chunk.
+#
+# WHY THIS IS A CORRECTION AND NOT A REFINEMENT: I deliberately left native on
+# the WSL fit, reasoning that overestimating memory only underuses the machine.
+# That reasoning was wrong, because the overestimate does not stop at fewer
+# concurrent jobs -- it drives resolve_batch_size() DOWN. On a 12 GB native
+# machine the WSL model predicts 12441 MB for batch 4 at the minimum group, so
+# the search falls through 4 and 2 to batch 1. Batch 1 is the one setting we
+# have measured as unusable: 98 minutes without finishing a stage that batch 2
+# finishes in 10. So "conservative" selected the worst available configuration,
+# on precisely the mid-range hardware this project promises to support.
+#
+# Fitted over the usable regime (batch <= 8, below the cliff at ~12):
+#       MB = 900 + 358 * batch + 310 * sqrt(group_mb)
+# Thin -- three batch sizes at two group sizes, single runs. The margin below is
+# unchanged and absorbs more here, in relative terms, than it does on WSL.
+NATIVE_BASE_MB = 900
+NATIVE_MB_PER_BATCH_UNIT = 358
+NATIVE_SQRT_COEF_MB = 310
+
+# Measured unusable, not merely slow: 98 minutes without completing a stage that
+# batch 2 completes in 10:40, on the same genome. A memory estimate must not
+# select it silently; see resolve_batch_size().
+UNUSABLE_BATCH_SIZE = 1
+
+
+def coefficients(native_windows=False):
+    """(base_mb, mb_per_batch_unit, sqrt_coef_mb) for this platform."""
+    if native_windows:
+        return NATIVE_BASE_MB, NATIVE_MB_PER_BATCH_UNIT, NATIVE_SQRT_COEF_MB
+    return BASE_MB, MB_PER_BATCH_UNIT, SQRT_COEF_MB
+
+
+def group_cost_mb(group_mb, native_windows=False):
     """Memory attributable to holding group_mb of padded sequence in one group."""
-    return SQRT_COEF_MB * math.sqrt(max(group_mb, 0.0))
+    _, _, sqrt_coef = coefficients(native_windows)
+    return sqrt_coef * math.sqrt(max(group_mb, 0.0))
 
 
-def peak_mb(batch_size, group_mb, seq_len=REFERENCE_SEQ_LEN):
+def peak_mb(batch_size, group_mb, seq_len=REFERENCE_SEQ_LEN, native_windows=False):
     """Predicted peak for one inference job, in MB."""
+    base, per_batch, _ = coefficients(native_windows)
     factor = seq_len / REFERENCE_SEQ_LEN
-    return int(BASE_MB
-               + batch_size * MB_PER_BATCH_UNIT * factor
-               + group_cost_mb(group_mb)
+    return int(base
+               + batch_size * per_batch * factor
+               + group_cost_mb(group_mb, native_windows)
                + MEM_MARGIN_MB)
 
 
-def affordable_group_mb(batch_size, budget_mb, seq_len=REFERENCE_SEQ_LEN):
+def affordable_group_mb(batch_size, budget_mb, seq_len=REFERENCE_SEQ_LEN,
+                        native_windows=False):
     """Largest group this budget affords at this batch size. May be negative."""
+    base, per_batch, sqrt_coef = coefficients(native_windows)
     factor = seq_len / REFERENCE_SEQ_LEN
-    available = (budget_mb * 0.9 - BASE_MB
-                 - batch_size * MB_PER_BATCH_UNIT * factor
+    available = (budget_mb * 0.9 - base
+                 - batch_size * per_batch * factor
                  - MEM_MARGIN_MB)
     if available <= 0:
         return 0.0
-    return (available / SQRT_COEF_MB) ** 2
+    return (available / sqrt_coef) ** 2

@@ -553,7 +553,8 @@ def group_limit_mb(batch_size, budget):
     vertebrate test set, whose chromosomes are 100-250 Mb.
     """
     return _memmodel.affordable_group_mb(
-        batch_size, budget, worst_case_seq_len())
+        batch_size, budget, worst_case_seq_len(),
+        native_windows=native_windows())
 
 
 def resolve_chunk_bases():
@@ -573,7 +574,8 @@ def resolve_chunk_bases():
     if budget is None:
         return 20_000_000
     batch = config["predictors"]["tiberius"].get("batch_size") or 1
-    affordable = _memmodel.affordable_group_mb(batch, budget, worst_case_seq_len())
+    affordable = _memmodel.affordable_group_mb(
+        batch, budget, worst_case_seq_len(), native_windows=native_windows())
     return max(int(MIN_GROUP_MB * 1_000_000), int(affordable * 1_000_000))
 
 
@@ -618,10 +620,12 @@ def chunk_mem_mb(batch_size=None):
     """
     budget = memory_budget_mb()
     if budget is None:
-        return _memmodel.group_cost_mb(resolve_chunk_bases() / 1_000_000.0)
+        return _memmodel.group_cost_mb(resolve_chunk_bases() / 1_000_000.0,
+                                       native_windows=native_windows())
     if batch_size is None:
         batch_size = config["predictors"]["tiberius"].get("batch_size") or 1
-    return _memmodel.group_cost_mb(effective_group_mb(batch_size, budget))
+    return _memmodel.group_cost_mb(effective_group_mb(batch_size, budget),
+                                   native_windows=native_windows())
 
 
 def predicted_peak_mb(batch_size):
@@ -639,7 +643,8 @@ def predicted_peak_mb(batch_size):
     budget = memory_budget_mb()
     group = (effective_group_mb(batch_size, budget) if budget is not None
              else resolve_chunk_bases() / 1e6)
-    return _memmodel.peak_mb(batch_size, group, worst_case_seq_len())
+    return _memmodel.peak_mb(batch_size, group, worst_case_seq_len(),
+                             native_windows=native_windows())
 
 
 def resolve_batch_size():
@@ -709,6 +714,22 @@ def resolve_batch_size():
     fitting = candidate
     # Powers of two only: batch shapes that are not powers of two buy nothing
     # and make the measured series harder to compare.
+
+    # Landing on batch 1 is reported, never silent. It is the one setting
+    # measured as unusable rather than merely slow -- 98 minutes without
+    # finishing a stage that batch 2 finishes in 10:40 -- so a user who gets
+    # here needs to know the estimate chose it, not discover it as a run that
+    # never ends. Still returned rather than refused: the figure is an estimate,
+    # and refusing outright would stop a run that might well have completed.
+    if fitting == _memmodel.UNUSABLE_BATCH_SIZE:
+        _warn_once(
+            "batch-unusable",
+            f"the memory budget ({budget} MB) admits only batch_size=1, which "
+            f"is measured as unusable in practice, not just slow (98 min "
+            f"without finishing a stage that batch 2 finishes in 11). Raise "
+            f"the budget, or lower predictors.tiberius.chunk_bases so a larger "
+            f"batch fits -- the group and the batch come out of the same "
+            f"budget.")
     if fitting < 1 and memory_estimates_are_advisory():
         _warn_once(
             "batch-floor",
