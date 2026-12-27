@@ -1,0 +1,172 @@
+"""rna_trim — adapter and quality trimming of RNA-seq reads with fastp.
+
+WHY THIS EXISTS
+---------------
+It was missing. The pipeline aligned whatever the user supplied, with no
+trimming step of any kind, which means adapter sequence went straight into
+minimap2. Adapter-contaminated reads do not fail loudly: they soft-clip, or
+they align somewhere plausible, and the damage shows up as junctions that are
+not real and transcript ends that are wrong -- exactly the evidence the tier 1
+combiner then trusts.
+
+SHORT READS ONLY, AND WHY
+-------------------------
+fastp is for short reads. It is not appropriate for long-read cDNA, and
+running it on Nanopore or PacBio data would do more harm than good -- its
+quality filtering and length logic assume short fixed-length reads. So this
+runs when rna.read_type is 'short', and long-read preparation is a separate
+problem recorded in docs/rnaseq.md rather than silently skipped.
+
+THE PAIRED-END TRAP
+-------------------
+fastp's adapter handling differs by layout, and the default is not what you
+would guess:
+
+  single end  adapters are auto-detected from the data.
+  paired end  adapters are trimmed by per-read OVERLAP ANALYSIS, and
+              auto-detection is DISABLED BY DEFAULT. Upstream says so plainly
+              and recommends -2/--detect_adapter_for_pe for clean data.
+
+Overlap analysis is robust when the pair overlaps, and does nothing for a pair
+where it fails to find one (low quality, long inserts). Since the whole point
+of this rule is removing adapters, --detect_adapter_for_pe is passed for
+paired input. Not doing so would leave the common case half-handled while
+appearing to trim.
+
+Whether the input IS paired is not inferred from counting files. Two files can
+equally be two single-end runs, and guessing wrong silently mis-pairs reads.
+rna.paired is explicit, with 'auto' meaning exactly two files of short reads.
+"""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from _proc import run  # noqa: E402
+
+
+def resolve_paired(reads, read_type, configured="auto"):
+    """True | False. Never inferred from the file count alone when it is set."""
+    value = str(configured).lower()
+    if value in ("true", "yes", "1"):
+        if len(reads) != 2:
+            raise SystemExit(
+                f"rna.paired is true but {len(reads)} read file(s) were given. "
+                f"Paired-end needs exactly two."
+            )
+        return True
+    if value in ("false", "no", "0"):
+        return False
+    if value != "auto":
+        raise SystemExit(
+            f"rna.paired is {configured!r}; expected true, false or auto."
+        )
+    # auto: two short-read files is the overwhelmingly common paired layout,
+    # but it IS a guess, so the caller logs it.
+    return read_type == "short" and len(reads) == 2
+
+
+def build_command(reads, outputs, json_report, html_report, threads,
+                  paired, extra=()):
+    """The fastp invocation. Pure, so the flags are testable without fastp.
+
+    Flags from upstream's own usage text: -i/-I input, -o/-O output,
+    -j/--json, -h/--html, -w/--thread, -2/--detect_adapter_for_pe.
+    """
+    command = ["fastp", "-i", str(reads[0]), "-o", str(outputs[0])]
+    if paired:
+        command += ["-I", str(reads[1]), "-O", str(outputs[1])]
+        # Without this, paired adapters rely on overlap analysis alone and
+        # auto-detection never runs. See the module docstring.
+        command.append("--detect_adapter_for_pe")
+    command += [
+        "-j", str(json_report),
+        "-h", str(html_report),
+        "-w", str(min(int(threads), 16)),   # fastp ignores more than 16
+        "--report_title", "eukgene RNA-seq trimming",
+    ]
+    command += [str(x) for x in extra]
+    return command
+
+
+def summarise(json_report):
+    """A one-line account of what was removed, for the log.
+
+    Read from fastp's own JSON rather than recomputed, and tolerant: a missing
+    or malformed report must not fail a run whose trimming succeeded.
+    """
+    import json
+    try:
+        data = json.loads(Path(json_report).read_text(encoding="utf-8", errors="replace"))
+    except (OSError, ValueError):
+        return None
+    before = data.get("summary", {}).get("before_filtering", {})
+    after = data.get("summary", {}).get("after_filtering", {})
+    adapter = data.get("adapter_cutting", {})
+    if not before or not after:
+        return None
+    return (
+        f"reads {before.get('total_reads', '?')} -> {after.get('total_reads', '?')}, "
+        f"bases {before.get('total_bases', '?')} -> {after.get('total_bases', '?')}, "
+        f"adapter-trimmed reads {adapter.get('adapter_trimmed_reads', 0)}"
+    )
+
+
+def main(snakemake):
+    reads = [Path(p) for p in snakemake.input.reads]
+    outputs = [Path(p) for p in snakemake.output.reads]
+    json_report = Path(snakemake.output.json)
+    html_report = Path(snakemake.output.html)
+    threads = int(snakemake.threads or 1)
+
+    rna = snakemake.config.get("rna", {})
+    read_type = str(rna.get("read_type", "long")).lower()
+
+    if read_type != "short":
+        raise SystemExit(
+            f"rna_trim ran with rna.read_type={read_type!r}. fastp is for short "
+            f"reads; running it on long-read cDNA would apply quality and length "
+            f"logic built for fixed-length reads. Long-read preparation is a "
+            f"separate problem -- see docs/rnaseq.md. This rule should not have "
+            f"been in the DAG."
+        )
+
+    paired = resolve_paired(reads, read_type, rna.get("paired", "auto"))
+    if str(rna.get("paired", "auto")).lower() == "auto":
+        print(f"rna.paired=auto resolved to paired={paired} from "
+              f"{len(reads)} short-read file(s). Set rna.paired explicitly if "
+              f"that is wrong.", file=sys.stderr)
+
+    if paired and len(outputs) < 2:
+        raise SystemExit(
+            "paired input needs two output files; the rule declared "
+            f"{len(outputs)}."
+        )
+
+    json_report.parent.mkdir(parents=True, exist_ok=True)
+    command = build_command(reads, outputs, json_report, html_report, threads,
+                            paired, rna.get("fastp_extra", ()))
+    print("running:", " ".join(command), file=sys.stderr, flush=True)
+
+    try:
+        run(command, log=snakemake.log[0])
+    except SystemExit as exc:
+        raise SystemExit(f"{exc}\ncommand: {' '.join(command)}") from None
+
+    for path in outputs[: 2 if paired else 1]:
+        if not path.exists():
+            raise SystemExit(
+                f"fastp reported success but did not write {path}."
+            )
+
+    line = summarise(json_report)
+    if line:
+        print(f"fastp: {line}", file=sys.stderr)
+
+
+if "snakemake" in globals():
+    import _log
+    _restore = _log.tee_stderr(snakemake)
+    try:
+        main(snakemake)
+    finally:
+        _restore()

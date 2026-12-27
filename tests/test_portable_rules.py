@@ -4,6 +4,7 @@ The end-to-end test really runs the evidence rules through Snakemake. It needs
 the tools on PATH and skips without them; CI runs it on Windows with our own
 builds (.github/workflows/windows-tools.yml).
 """
+import json
 import os
 import re
 import shutil
@@ -69,7 +70,18 @@ def test_link_falls_back_to_a_copy(tmp_path, monkeypatch, broken):
     assert src.read_text() == "ACGT"
 
 
-TOOLS = ["snakemake", "minimap2", "samtools", "miniprot", "stringtie", "Red"]
+def snakemake(table, work, targets, *config):
+    done = subprocess.run(
+        ["snakemake", "--cores", "2", "--resources", "peak_mem=1", "mem_mb=14000",
+         "--config", f"test_set={table.as_posix()}", f"workdir={work.as_posix()}", *config,
+         "--", *(t.as_posix() for t in targets)],
+        cwd=ROOT, env={**os.environ, "PYTHONUTF8": "1"},
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-6000:]
+
+
+TOOLS = ["snakemake", "minimap2", "samtools", "miniprot", "stringtie", "Red", "fastp"]
 
 
 @pytest.mark.skipif(any(shutil.which(t) is None for t in TOOLS), reason=f"needs {TOOLS}")
@@ -87,14 +99,7 @@ def test_evidence_rules_end_to_end(tmp_path):
     toy = work / "toy"
     targets = [toy / "rna" / "aligned.bam", toy / "prot" / "miniprot.gff",
                toy / "rna" / "introns.tsv", toy / "mask" / "status.txt"]
-    done = subprocess.run(
-        ["snakemake", "--cores", "2", "--resources", "peak_mem=1", "mem_mb=14000",
-         "--config", f"test_set={table.as_posix()}", f"workdir={work.as_posix()}",
-         "--", *(t.as_posix() for t in targets)],
-        cwd=ROOT, env={**os.environ, "PYTHONUTF8": "1"},
-        capture_output=True, text=True, encoding="utf-8", errors="replace",
-    )
-    assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-6000:]
+    snakemake(table, work, targets)
     count = subprocess.run(["samtools", "view", "-c", "-F", "2308", str(targets[0])],
                            capture_output=True, text=True, check=True)
     assert int(count.stdout) > 4000
@@ -108,3 +113,17 @@ def test_evidence_rules_end_to_end(tmp_path):
     print(bench)
     head, row = (line.split("\t") for line in bench.splitlines()[:2])
     assert float(dict(zip(head, row))["max_rss"]) > 50, bench
+
+    # Short pairs with adapters, trimmed on the way.
+    table.write_text(
+        "sample\tspecies\tclade\tmodel_cfg\tgenome_mb\tfasta\trnaseq\tproteins\n"
+        f"short\tToy\tFungi\tfungi\t3\t{data / 'genome.fa'}\t{data / 'R1.fq.gz'},{data / 'R2.fq.gz'}\t\n",
+        encoding="utf-8",
+    )
+    rna = work / "short" / "rna"
+    snakemake(table, work, [rna / "aligned.bam"], "rna={read_type: short}")
+    report = json.loads((rna / "fastp.json").read_text(encoding="utf-8"))
+    assert report["adapter_cutting"]["adapter_trimmed_reads"] > 10000
+    count = subprocess.run(["samtools", "view", "-c", "-f", "2", str(rna / "aligned.bam")],
+                           capture_output=True, text=True, check=True)
+    assert int(count.stdout) > 30000, count.stdout

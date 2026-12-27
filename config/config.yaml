@@ -106,6 +106,18 @@ predictors:
 # not after a comparison. See docs/rnaseq.md.
 rna:
   read_type: long          # long | short
+  # Adapter and quality trimming with fastp. auto = on for short reads, off for
+  # long: fastp is a short-read tool and its length/quality logic would harm
+  # long-read cDNA. There was NO trimming step at all before this, so adapter
+  # sequence reached the aligner -- which does not fail loudly, it yields
+  # junctions that are not real and wrong transcript ends.
+  trim: auto               # auto | true | false
+  # Paired-end layout. Not inferred from the file count when set: two files can
+  # equally be two single-end runs, and guessing wrong mis-pairs reads silently.
+  # auto = exactly two short-read files. For paired input fastp is given
+  # --detect_adapter_for_pe, which upstream leaves OFF by default.
+  paired: auto             # auto | true | false
+  fastp_extra: []          # extra fastp flags, appended verbatim
 
 hardware:
   # auto detects an NVIDIA GPU and uses it if the runtime can; false forces CPU.

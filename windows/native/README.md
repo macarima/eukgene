@@ -1,6 +1,6 @@
 # Native Windows builds of the external tools
 
-minimap2, miniprot, samtools, StringTie, gffcompare, gffread and Red as plain
+minimap2, miniprot, samtools, StringTie, gffcompare, gffread, Red and fastp as plain
 64-bit `.exe` files. No WSL, Cygwin or MSYS2, and no DLLs beyond the ones Windows
 ships.
 
@@ -26,7 +26,7 @@ regression set.
 | `qsort` is not stable, so ties sort differently | `qsort.c` |
 | No POSIX `regex.h`, which htslib needs | `regex.cpp` |
 
-`build.sh` patches three code bases after fetching them:
+`build.sh` patches four code bases after fetching them:
 
 * **gclib** (StringTie, gffcompare, gffread). Its bit-fields need
   `-mno-ms-bitfields`. Without it everything compiles and runs, but transcripts
@@ -35,12 +35,16 @@ regression set.
   every error, which hangs a background run.
 * **StringTie** puts `:` in the name of its temporary file.
 * **Red**. 64-bit k-mers, and a file check that fails on folders.
+* **fastp**. Counts beyond 2 billion bases, a crash when a thread ends, AVX2 code
+  on an unaligned stack, slow short waits, and invalid JSON when the command
+  contains a backslash. The changes come from the Assembly Studio port.
 
 Because failures like the first are silent, do not ship a tool, a new version of
 one or a new compiler on the strength of "it runs". Require the comparison.
 
-The approach follows the author's BUSCO Studio and Assembly Studio ports. No code
-was copied from them; Assembly Studio is GPLv3 and this repository is MIT.
+The approach follows the author's BUSCO Studio and Assembly Studio ports.
+`shim/fastp_port.*` and `shim/fastp.patch` are copied from Assembly Studio, which
+is GPLv3; its author allowed their use here under MIT. Nothing else is copied.
 
 ## Limits
 

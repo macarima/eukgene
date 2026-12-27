@@ -236,3 +236,24 @@ samtools:
       year    = {2021},
       doi     = {10.1093/gigascience/giab008}
     }
+
+fastp:
+  rules: [rna_trim_pe, rna_trim_se]
+  plain: >-
+    Chen S. fastp 1.0: An ultra-fast all-round tool for FASTQ data quality
+    control and preprocessing. iMeta. 2025;4(5):e70078. doi:10.1002/imt2.70078
+  verified: true        # checked: "you can cite fastp as" in the fastp 1.4.0 README
+  # The paper for fastp 1.x, which is what we pin. The 2023 paper
+  # (10.1002/imt2.107) describes 0.x.
+  bibtex: |
+    @article{chen2025fastp,
+      author  = {Chen, Shifu},
+      title   = {fastp 1.0: An ultra-fast all-round tool for {FASTQ} data quality
+                 control and preprocessing},
+      journal = {iMeta},
+      volume  = {4},
+      number  = {5},
+      pages   = {e70078},
+      year    = {2025},
+      doi     = {10.1002/imt2.70078}
+    }

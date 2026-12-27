@@ -38,15 +38,6 @@ M:5.20%, 158
 N:3039
 """
 
-OMARK_SUMMARY = """Number of conserved HOGs: 3000
-Single: 2600 (86.67%)
-Consistent: 8500 (85.00%)
-Inconsistent: 900 (9.00%)
-Contaminant: 60 (0.60%)
-Unknown: 540 (5.40%)
-"""
-
-
 def test_gffcompare(tmp_path):
     sm = _load("summarize_metrics")
     p = tmp_path / "gffcompare.stats"
@@ -70,14 +61,10 @@ def test_compleasm(tmp_path):
     assert round(got["complete"], 2) == 93.30
 
 
-def test_omark(tmp_path):
-    sm = _load("summarize_metrics")
-    p = tmp_path / "summary.txt"
-    p.write_text(OMARK_SUMMARY)
-    got = sm.parse_omark(p)
-    assert got["consistent"] == 85.00
-    assert got["inconsistent"] == 9.00
-    assert got["contamination"] == 0.60
+# test_omark removed: it asserted a format OMArk does not write, against a
+# fixture written by hand to match the parser. Both were wrong together, so it
+# passed. Replaced by test_omark_parser_matches_real_upstream_output below,
+# which runs on upstream's own example output.
 
 
 def test_published_baseline_is_loadable():
@@ -687,3 +674,195 @@ def test_compleasm_genome_rows_are_not_silently_dropped(tmp_path):
     row = dict(zip(header, out_tsv.read_text().splitlines()[1].split("\t")))
     assert float(row["compleasm_single_copy"]) == 90.0
     assert float(row["compleasm_genome_single_copy"]) == 97.0
+
+
+# --- OMArk, against upstream's own example output ---------------------------
+
+OMARK_FIXTURE = Path(__file__).resolve().parent / "data" / "omark_example.sum"
+
+
+def test_omark_parser_matches_real_upstream_output():
+    """Pinned to upstream's example_data/, not to a format I imagined.
+
+    The previous parser looked for lines starting "Consistent"/"Inconsistent",
+    which OMArk never writes, so it matched nothing and returned {} -- blank
+    columns rather than a failure. That is why this fixture is a real file.
+    """
+    mod = _load_script("summarize_metrics.py")
+    got = mod.parse_omark(OMARK_FIXTURE)
+
+    # completeness, over conserved HOGs
+    assert got["single"] == 96.74
+    assert got["duplicated"] == 1.30
+    assert got["missing"] == 1.96
+    assert got["duplicated_unexpected"] == 0.70
+    assert got["duplicated_expected"] == 0.60
+
+    # consistency, over the whole proteome -- a different denominator
+    assert got["consistent"] == 96.66
+    assert got["inconsistent"] == 1.17
+    assert got["contamination"] == 0.00
+    assert got["unknown"] == 2.17
+
+    assert got["clade"] == "Hominidae"
+    assert got["n_conserved_hogs"] == 17841
+    assert got["n_proteins"] == 20585
+
+
+def test_omark_percentages_are_never_read_from_the_count_line():
+    """OMArk writes each block twice, counts then percentages, same prefixes:
+
+        S:17259,D:232[U:125,E:107],M:350
+        S:96.74%,D:1.30%[U:0.70%,E:0.60%],M:1.96%
+
+    A regex anchored on "S:" hits the counts first and would report 17259 as a
+    percentage -- a completeness of 17259% passed on to the gate.
+    """
+    mod = _load_script("summarize_metrics.py")
+    got = mod.parse_omark(OMARK_FIXTURE)
+    for key in ("single", "duplicated", "missing", "consistent",
+                "inconsistent", "contamination", "unknown"):
+        assert 0.0 <= got[key] <= 100.0, f"{key}={got[key]} is not a percentage"
+    # the counts are kept, but under their own names
+    assert got["n_single"] == 17259
+    assert got["n_missing"] == 350
+
+
+def test_omark_keeps_the_two_denominators_apart():
+    """S/D/M are over conserved HOGs; A/I/C/U over the whole proteome.
+
+    Mixing them answers the wrong question: completeness asks whether expected
+    genes were found, consistency whether what we predicted is coherent.
+    """
+    mod = _load_script("summarize_metrics.py")
+    got = mod.parse_omark(OMARK_FIXTURE)
+    completeness = got["single"] + got["duplicated"] + got["missing"]
+    consistency = (got["consistent"] + got["inconsistent"]
+                   + got["contamination"] + got["unknown"])
+    assert abs(completeness - 100.0) < 0.05
+    assert abs(consistency - 100.0) < 0.05
+    # and they are genuinely different totals underneath
+    assert got["n_conserved_hogs"] != got["n_proteins"]
+
+
+def test_scripts_do_not_write_subprocess_output_to_a_teed_stream(tmp_path):
+    """_log.tee_stderr replaces sys.stderr with a _Tee that has no .buffer.
+
+    Any script using `stdout=sys.stderr.buffer` therefore raised AttributeError
+    before its tool started -- on every platform, and only at runtime, which no
+    dry run reaches. Found by the Windows porting thread, in code written the
+    same day.
+    """
+    import subprocess as sp
+    from pathlib import Path as P
+    scripts = P(__file__).resolve().parents[1] / "workflow" / "scripts"
+
+    def uses_it(text):
+        for line in text.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("#"):
+                continue            # a comment explaining why NOT to use it
+            if "sys.stderr.buffer" in stripped:
+                return True
+        return False
+
+    offenders = [p.name for p in scripts.glob("*.py") if uses_it(p.read_text())]
+    assert not offenders, f"these would crash under tee_stderr: {offenders}"
+
+    # and demonstrate why, rather than trusting the description
+    log = _load_script("_log.py")
+    import types
+    fake = types.SimpleNamespace(log=[str(tmp_path / "r.log")])
+    restore = log.tee_stderr(fake)
+    try:
+        assert not hasattr(sys.stderr, "buffer"), "the premise of this test"
+        # the pattern the scripts now use must work under the tee
+        result = sp.run([sys.executable, "-c", "print('hello')"],
+                        stderr=sp.STDOUT, stdout=sp.PIPE)
+        print(result.stdout.decode(), file=sys.stderr)
+    finally:
+        restore()
+    assert "hello" in (tmp_path / "r.log").read_text()
+
+
+# --- rna_trim --------------------------------------------------------------
+
+def _trim():
+    return _load_script("rna_trim.py")
+
+
+def test_paired_fastp_enables_adapter_detection():
+    """fastp disables adapter auto-detection for PE by default.
+
+    Paired adapters are otherwise trimmed by overlap analysis alone, which does
+    nothing for a pair where no overlap is found. Since removing adapters is
+    the entire purpose of this rule, -2/--detect_adapter_for_pe must be passed.
+    """
+    mod = _trim()
+    pe = mod.build_command(["a_1.fq", "a_2.fq"], ["t_1.fq.gz", "t_2.fq.gz"],
+                           "f.json", "f.html", 4, paired=True)
+    assert "--detect_adapter_for_pe" in pe
+    assert pe[pe.index("-I") + 1] == "a_2.fq"
+    assert pe[pe.index("-O") + 1] == "t_2.fq.gz"
+
+    se = mod.build_command(["a.fq"], ["t.fq.gz"], "f.json", "f.html", 4,
+                           paired=False)
+    assert "--detect_adapter_for_pe" not in se, "SE auto-detects already"
+    assert "-I" not in se and "-O" not in se
+
+    # reports are always produced; they are the only record of what was removed
+    for cmd in (pe, se):
+        assert cmd[cmd.index("-j") + 1] == "f.json"
+        assert cmd[cmd.index("-h") + 1] == "f.html"
+
+
+def test_pairing_is_not_guessed_when_it_is_stated():
+    """Two files can be two single-end runs; a wrong guess mis-pairs silently."""
+    mod = _trim()
+    two = ["a_1.fq", "a_2.fq"]
+    assert mod.resolve_paired(two, "short", "auto") is True
+    assert mod.resolve_paired(two, "short", "false") is False, "explicit wins"
+    assert mod.resolve_paired(["a.fq"], "short", "auto") is False
+    # long reads are never paired in this sense
+    assert mod.resolve_paired(two, "long", "auto") is False
+
+    with pytest.raises(SystemExit):
+        mod.resolve_paired(["a.fq"], "short", "true")   # says paired, one file
+    with pytest.raises(SystemExit):
+        mod.resolve_paired(two, "short", "maybe")
+
+
+def test_fastp_thread_count_is_capped():
+    """fastp ignores more than 16 worker threads; asking for 64 misleads a reader."""
+    mod = _trim()
+    cmd = mod.build_command(["a.fq"], ["t.fq.gz"], "f.json", "f.html", 64,
+                            paired=False)
+    assert int(cmd[cmd.index("-w") + 1]) <= 16
+
+
+def test_trimming_defaults_follow_read_type_not_a_flat_default():
+    """fastp is a short-read tool; applying it to long-read cDNA would harm it."""
+    from pathlib import Path as P
+    common = (P(__file__).resolve().parents[1] / "workflow" / "rules" / "common.smk").read_text()
+    body = common[common.index("def rna_trimming_enabled("):]
+    body = body[:body.index("\ndef ")]
+    assert 'rna_read_type() == "short"' in body, "auto must be read-type aware"
+
+
+def test_rna_trim_refuses_to_run_on_long_reads(tmp_path):
+    """Belt and braces: the rule should not be in the DAG, and the script
+    refuses anyway rather than quality-filtering Nanopore cDNA.
+    """
+    import types
+    mod = _trim()
+    fake = types.SimpleNamespace(
+        input=types.SimpleNamespace(reads=["a.fq"]),
+        output=types.SimpleNamespace(reads=[str(tmp_path / "t.fq.gz")],
+                                     json=str(tmp_path / "f.json"),
+                                     html=str(tmp_path / "f.html")),
+        threads=2,
+        config={"rna": {"read_type": "long"}},
+    )
+    with pytest.raises(SystemExit) as exc:
+        mod.main(fake)
+    assert "short reads" in str(exc.value)

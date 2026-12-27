@@ -50,14 +50,14 @@ natively. An earlier version of this file called two things blockers. Both were
 wrong:
 
 * *"bioconda has no Windows channel."* True, and it only means we build the tools
-  ourselves. minimap2, miniprot, samtools, StringTie, gffcompare, gffread and Red
-  all cross-compile, with output identical to Linux. See `windows/native/`.
+  ourselves. minimap2, miniprot, samtools, StringTie, gffcompare, gffread,
+  Red and fastp all cross-compile, with output identical to Linux. See `windows/native/`.
 * *"HMMER depends on POSIX."* The author's BUSCO Studio already ships a native
   `hmmsearch.exe`, cross-compiled with mingw-w64.
 
 | Part | Native Windows |
 |---|---|
-| minimap2, miniprot, samtools, StringTie, gffcompare, gffread, Red | yes, `windows/native/` |
+| minimap2, miniprot, samtools, StringTie, gffcompare, gffread, Red, fastp | yes, `windows/native/` |
 | Workflow rules | no rule uses a shell; see `workflow/scripts/_proc.py` |
 | Tiberius on the CPU | yes, unmodified. On 2.28 Mb of *Tilletiopsis* all 761 genes and 3,999 CDS features matched an earlier WSL2 run of the whole genome (2026-12-28, Windows 11). Install plain `tensorflow`: the `[and-cuda]` extra that `hidten[tensorflow]` pulls in has no Windows packages |
 | Tiberius on an NVIDIA GPU | no. TensorFlow dropped native Windows GPU support after 2.10 |

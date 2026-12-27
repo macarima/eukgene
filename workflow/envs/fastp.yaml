@@ -1,0 +1,6 @@
+# Adapter and quality trimming for SHORT reads only. Not used for long-read
+# cDNA: fastp's quality and length logic assumes fixed-length short reads.
+channels: [conda-forge, bioconda]
+dependencies:
+  # The version built for native Windows in windows/native/.
+  - fastp=1.4.0

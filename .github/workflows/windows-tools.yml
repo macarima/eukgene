@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -q && sudo apt-get install -yq g++-mingw-w64-x86-64-posix libz-mingw-w64-dev zlib1g-dev autoconf
+      - run: sudo apt-get update -q && sudo apt-get install -yq g++-mingw-w64-x86-64-posix libz-mingw-w64-dev zlib1g-dev autoconf cmake nasm
       - run: windows/native/build.sh
       - run: windows/native/build_linux.sh
       - name: Test data and Linux reference

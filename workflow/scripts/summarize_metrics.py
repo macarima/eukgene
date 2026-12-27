@@ -76,33 +76,97 @@ def parse_compleasm(path):
 
 
 def parse_omark(path):
-    """OMArk summary -> consistent / inconsistent / contamination %.
+    """OMArk summary (.sum) -> completeness and consistency.
 
-    inconsistent is the one that must not rise when evidence is switched on;
-    it is the overprediction signal compleasm cannot see.
+    Pinned against real OMArk output: upstream's own example_data/, copied to
+    tests/data/omark_example.sum. The previous version of this function was
+    written from a guess at the format -- it looked for lines beginning
+    "Consistent", "Inconsistent" and so on, which OMArk never writes -- so it
+    matched nothing and returned an empty dict. Silently: the columns came out
+    blank rather than the run failing, which is why a guessed parser is worse
+    than an unimplemented one.
 
-    Deliberately tolerant: OMArk writes the percentage either bare or in
-    parentheses depending on the summary file, so take the last percentage on
-    the matching line. TODO(stage 1): pin this against real OMArk output and
-    add that file to tests/data/ as a fixture.
+    The real file holds TWO distinct measurements, over different denominators,
+    and conflating them would be a category error:
+
+      S / D / M   over CONSERVED HOGS -- completeness. Did we find the genes
+                  this clade is expected to have? D splits into Unexpected and
+                  Expected duplications.
+
+      A / I / C / U  over the WHOLE PROTEOME -- consistency. Is what we
+                  predicted taxonomically coherent? I (inconsistent) is the
+                  overprediction signal that compleasm cannot see, and the
+                  success criteria say it must not rise when evidence is
+                  switched on. C flags likely contamination.
+
+    THE TRAP: each block is written twice, once as counts and once as
+    percentages, with identical prefixes:
+
+        S:17259,D:232[U:125,E:107],M:350
+        S:96.74%,D:1.30%[U:0.70%,E:0.60%],M:1.96%
+
+    A regex anchored on "S:" matches the count line first and would report
+    17259 as a percentage. So percentages are taken only from lines carrying
+    '%', and the counts are read separately and kept under their own keys.
     """
-    labels = {
-        "consistent":    r"^Consistent\b",
-        "inconsistent":  r"^Inconsistent\b",
-        "contamination": r"^Contaminant\b",
-        "unknown":       r"^Unknown\b",
-    }
+    text = Path(path).read_text()
     out = {}
-    for line in Path(path).read_text().splitlines():
-        line = line.strip()
-        for name, pattern in labels.items():
-            if name in out or not re.match(pattern, line):
-                continue
-            pcts = re.findall(r"([\d.]+)\s*%", line)
-            if pcts:
-                out[name] = float(pcts[-1])
-    return out
 
+    pct_lines = [l for l in text.splitlines()
+                 if "%" in l and not l.startswith("#")]
+    count_lines = [l for l in text.splitlines()
+                   if "%" not in l and not l.startswith("#") and ":" in l
+                   and "\t" not in l]
+
+    def grab(line, key):
+        m = re.search(rf"(?:^|,){key}:(-?[\d.]+)", line)
+        return float(m.group(1)) if m else None
+
+    # completeness, over conserved HOGs: the block containing M:
+    for line in pct_lines:
+        if re.search(r"(?:^|,)S:", line) and re.search(r"(?:^|,)M:", line):
+            for short, name in (("S", "single"), ("D", "duplicated"),
+                                ("M", "missing")):
+                value = grab(line, short)
+                if value is not None:
+                    out[name] = value
+            for short, name in (("U", "duplicated_unexpected"),
+                                ("E", "duplicated_expected")):
+                m = re.search(rf"\[?[^\[]*{short}:([\d.]+)%", line)
+                if m:
+                    out[name] = float(m.group(1))
+            break
+
+    # consistency, over the whole proteome: the block containing A: and I:
+    for line in pct_lines:
+        if re.search(r"(?:^|,)A:", line) and re.search(r"(?:^|,)I:", line):
+            for short, name in (("A", "consistent"), ("I", "inconsistent"),
+                                ("C", "contamination"), ("U", "unknown")):
+                value = grab(line, short)
+                if value is not None:
+                    out[name] = value
+            break
+
+    for line in count_lines:
+        if re.search(r"(?:^|,)S:", line) and re.search(r"(?:^|,)M:", line):
+            for short, name in (("S", "single"), ("D", "duplicated"),
+                                ("M", "missing")):
+                value = grab(line, short)
+                if value is not None:
+                    out[f"n_{name}"] = int(value)
+            break
+
+    clade = re.search(r"^#The selected clade was (.+)$", text, re.M)
+    if clade:
+        out["clade"] = clade.group(1).strip()
+    hogs = re.search(r"^#Number of conserved HOGs is:\s*(\d+)", text, re.M)
+    if hogs:
+        out["n_conserved_hogs"] = int(hogs.group(1))
+    proteome = re.search(r"there are (\d+) proteins", text)
+    if proteome:
+        out["n_proteins"] = int(proteome.group(1))
+
+    return out
 
 def main(snakemake):
     rows = {}

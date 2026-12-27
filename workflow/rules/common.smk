@@ -749,6 +749,47 @@ def rna_read_type():
     return value
 
 
+def rna_is_paired(sample, reads):
+    """Paired-end layout for a sample. Explicit config wins over any guess.
+
+    Never inferred from the file count when rna.paired is set: two files can
+    equally be two single-end runs, and guessing wrong mis-pairs reads with no
+    error. `auto` means exactly two short-read files, which is the overwhelming
+    convention but is still a guess, so rna_trim logs that it made one.
+    """
+    value = str(config.get("rna", {}).get("paired", "auto")).lower()
+    if value in ("true", "yes", "1"):
+        return True
+    if value in ("false", "no", "0"):
+        return False
+    if value != "auto":
+        raise WorkflowError(
+            f"rna.paired is {value!r}; expected true, false or auto."
+        )
+    return rna_read_type() == "short" and len(reads) == 2
+
+
+def rna_trimming_enabled():
+    """Adapter/quality trimming. Default ON for short reads, OFF for long.
+
+    `auto` is read_type-aware rather than a flat default because fastp is a
+    short-read tool: its quality and length logic assumes fixed-length reads,
+    so running it on Nanopore or PacBio cDNA would do harm. Long-read
+    preparation is a separate problem, recorded in docs/rnaseq.md rather than
+    quietly treated as done.
+    """
+    value = str(config.get("rna", {}).get("trim", "auto")).lower()
+    if value in ("true", "yes", "1", "on"):
+        return True
+    if value in ("false", "no", "0", "off"):
+        return False
+    if value != "auto":
+        raise WorkflowError(
+            f"rna.trim is {value!r}; expected true, false or auto."
+        )
+    return rna_read_type() == "short"
+
+
 def rna_preset():
     """minimap2 -ax preset for the configured read type.
 
