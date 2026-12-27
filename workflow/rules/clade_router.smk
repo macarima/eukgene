@@ -10,6 +10,8 @@ rule clade_call:
         fasta = WORK / "{sample}" / "genome.fa",
     output:
         call = WORK / "{sample}" / "clade" / "call.json",
+    benchmark:
+        WORK / "{sample}" / "benchmark" / "clade_call.tsv",
     log:
         WORK / "{sample}" / "logs" / "clade_router.log",
     conda:

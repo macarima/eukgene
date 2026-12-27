@@ -28,6 +28,10 @@ rule mask_red:
         fasta = WORK / "{sample}" / "mask" / "genome.softmasked.fa",
         flag  = WORK / "{sample}" / "mask" / "status.txt",
     threads: 4
+    resources:
+        mem_mb = mem_mb("mask_red"),
+    benchmark:
+        WORK / "{sample}" / "benchmark" / "mask_red.tsv",
     log:
         WORK / "{sample}" / "logs" / "mask_red.log",
     conda:

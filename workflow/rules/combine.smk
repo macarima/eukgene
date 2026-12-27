@@ -14,6 +14,10 @@ rule combine:
         unpack(combine_inputs),
     output:
         gff = WORK / "{sample}" / "final.gff3",
+    resources:
+        mem_mb = mem_mb("combine"),
+    benchmark:
+        WORK / "{sample}" / "benchmark" / "combine.tsv",
     log:
         WORK / "{sample}" / "logs" / "combine.log",
     script:

@@ -11,6 +11,8 @@ rule download_genome:
         gff   = WORK / "{sample}" / "reference.gff3",
     params:
         acc = lambda w: SAMPLE_TABLE[w.sample]["accession"],
+    benchmark:
+        WORK / "{sample}" / "benchmark" / "download_genome.tsv",
     log:
         WORK / "{sample}" / "logs" / "download.log",
     conda:

@@ -10,6 +10,10 @@ rule rna_assemble:
         gtf     = WORK / "{sample}" / "rna" / "stringtie.gtf",
         introns = WORK / "{sample}" / "rna" / "introns.tsv",
     threads: 2
+    resources:
+        mem_mb = mem_mb("rna_assemble"),
+    benchmark:
+        WORK / "{sample}" / "benchmark" / "rna_assemble.tsv",
     log:
         WORK / "{sample}" / "logs" / "rna_assemble.log",
     conda:

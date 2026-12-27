@@ -100,3 +100,46 @@ def main(snakemake):
 
 if "snakemake" in globals():          # importable for tests, runs under Snakemake
     main(snakemake)  # noqa: F821
+
+
+def parse_benchmark(path):
+    """Peak resident memory, in MB, from a Snakemake benchmark TSV.
+
+    Snakemake writes `max_rss` in MB. This is the number that replaces every
+    guess in MEM_MODEL, so read it tolerantly: a missing or malformed benchmark
+    should leave the column blank, not fail a whole run's reporting.
+    """
+    lines = [l for l in Path(path).read_text().splitlines() if l.strip()]
+    if len(lines) < 2:
+        return None
+    header = lines[0].split("\t")
+    if "max_rss" not in header:
+        return None
+    col = header.index("max_rss")
+    peaks = []
+    for line in lines[1:]:
+        fields = line.split("\t")
+        if len(fields) <= col:
+            continue
+        try:
+            peaks.append(float(fields[col]))
+        except ValueError:
+            continue
+    return max(peaks) if peaks else None
+
+
+def collect_peaks(paths):
+    """rule -> peak MB across every benchmark file, keyed by filename stem.
+
+    Takes the maximum rather than the mean: the resource budget has to cover the
+    worst case, and an average would under-declare it. Chunked rules write one
+    file per chunk, so the max across them is the per-job peak that matters.
+    """
+    peaks = {}
+    for path in paths:
+        rule = Path(path).stem.split("_")[0]
+        value = parse_benchmark(path)
+        if value is None:
+            continue
+        peaks[rule] = max(peaks.get(rule, 0.0), value)
+    return peaks

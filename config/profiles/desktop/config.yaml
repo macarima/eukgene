@@ -1,6 +1,11 @@
 # Machine class: desktop without a usable GPU. 16 cores / 32 GB.
 cores: 16
 resources:
+  # peak_mem is a mutual-exclusion token, not a byte count. Granting exactly 1
+  # keeps minimap2's genome index build and Tiberius inference from running at
+  # the same time: those are the two memory peaks, and overlapping them makes
+  # the machine meet their sum instead of the larger one. See PEAK_RULES.
+  - peak_mem=1
   - mem_mb=28000
   - gpu=0
 set-threads:

@@ -116,3 +116,90 @@ quantisation. Quantisation depends on the ONNX path that does not yet exist, so
 it is a future optimisation rather than a plan — and when it is built it must be
 measured against the baseline, because it can move accuracy and stage 1 exists
 to pin accuracy down.
+
+## How much memory does a run actually need?
+
+**These are estimates, and they are labelled as such everywhere they appear.**
+The only published anchor for the whole stack is that Tiberius assumes about
+8 GB of **VRAM** — and VRAM is not RAM, so even that does not answer the CPU
+question. Nothing upstream covers host memory for any stage. Rather than
+present a guess as a figure, every memory-significant rule now carries a
+Snakemake `benchmark:` directive, which records peak resident memory per job at
+no extra cost. The ten-genome baseline run replaces the estimates below with
+measurements.
+
+The provisional model lives in `MEM_MODEL` in `workflow/rules/common.smk`:
+
+| rule | base | per Gb of assembly | reasoning |
+|---|---|---|---|
+| `rna_align` | 2 GB | +6 GB | minimap2 holds the genome index in RAM |
+| `prot_align` | 2 GB | +4 GB | miniprot indexes the genome too |
+| `mask_red` | 1 GB | +3 GB | Red scans the whole assembly |
+| `rna_assemble` | 2 GB | +1 GB | StringTie2 works from the sorted BAM |
+| `predict_chunk` | 8 GB | — | fixed-length chunks, so flat in assembly size |
+| `compleasm` / `omark` | 4 GB | — | operate on predicted proteins, not the genome |
+
+So a rough shape, pending measurement: a 40 Mb fungal genome with no RNA-seq is
+dominated by inference alone, around 8 GB. A 3 Gb vertebrate genome with
+RNA-seq is dominated by the aligner's index, around 20 GB.
+
+### Inference is flat in genome size, and that is a design choice
+
+`predict_chunk` works on a fixed-length window, so a 3 Gb genome costs the same
+per job as a 40 Mb one — it just needs more jobs. This is what keeps a large
+genome from being a hard wall on a laptop: time grows, the memory ceiling does
+not. It also means the 8 GB figure is set by `seq_len` and batch size, not by
+the input, and is the one number the GUI can trade against speed.
+
+### The two peaks are kept apart on purpose
+
+The aligner's index build and neural inference are the two peaks. If they run at
+the same time, the machine has to meet their **sum**; if they do not, it only has
+to meet the **larger**. That is the difference between needing 28 GB and needing
+20 GB on the vertebrate case, which is the difference between a common desktop
+and an uncommon one.
+
+This is not left to whichever order the scheduler happens to pick. `rna_align`
+and `predict_chunk` both declare `resources: peak_mem = 1`, and every profile
+grants exactly 1, so Snakemake serialises them against each other. Note what
+this is not: it is not a byte count and not a memory limit. It is a
+mutual-exclusion token. `tests/test_memory_budget.py` asserts both rules still
+hold it, because dropping it from either would silently raise the ceiling and
+nothing else would notice.
+
+The cost is real but small: on a machine with spare cores, the aligner and the
+predictor no longer overlap. Everything else still runs in parallel with both.
+
+### A doomed run is refused before it starts, not three hours in
+
+`preflight_memory()` runs at workflow load time and compares each genome's
+estimated peak against the declared budget. If a run cannot fit, it stops
+immediately with the sample, the rule and both numbers.
+
+For this audience that is the whole point. An out-of-memory kill three hours
+into a run costs the time and produces an error that says nothing actionable —
+the user has no way to connect `Killed` to "this genome is too big for this
+laptop". The genome size and the budget are both known before any work starts,
+so the check belongs at the front.
+
+It compares against the **profile's** `mem_mb`, not the machine's physical RAM.
+That is deliberate: the budget is what Snakemake will actually schedule within,
+and under WSL2 the VM's allocation and the host's RAM are different numbers, so
+checking physical memory would pass runs that then get killed. With no profile
+at all the check warns and continues, so a developer is not blocked by a guard
+meant for users.
+
+**If a measured benchmark shows the estimates are too pessimistic, correct
+`MEM_MODEL` — do not remove the check.** The same rule applies here as to
+`baseline_tolerance_f1`: a guard loosened to make a run pass stops being a guard.
+
+### minimap2's `-I` is set explicitly, for correctness rather than tuning
+
+minimap2 loads at most `-I` target bases into RAM for indexing, **default 8G**.
+Past that it builds a multi-part index, and minimap2's own man page states that
+"mapping quality is incorrect given a multi-part index". An assembly over 8 Gb
+would therefore silently produce wrong mapping qualities that the evidence path
+then trusts as fact. Some plant and amphibian genomes are that large, so this is
+reachable rather than theoretical. `rna_align` sizes `-I` to the assembly and
+lets the preflight check refuse the run if that does not fit the budget. A
+refusal up front beats quietly degraded evidence.

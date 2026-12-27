@@ -177,6 +177,141 @@ def inference_backend(wildcards=None):
     return backend, config["hardware"]["gpu"] is not False
 
 
+def genome_mb(sample):
+    """Assembly size in megabases, from the test set, or None if unknown."""
+    raw = SAMPLE_TABLE[sample].get("genome_mb")
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+# Provisional peak-memory model, in MB. PROVISIONAL IS THE OPERATIVE WORD:
+# the only published anchor anywhere is that Tiberius assumes ~8 GB of VRAM, and
+# nothing covers CPU memory for any stage. Every rule now carries a `benchmark:`
+# directive, so the ten-genome run replaces these guesses with measured peak RSS.
+# Until then they exist to make the scheduler conservative, not to be believed.
+#
+#   base_mb  + per_gb_mb * genome_size_in_gb
+#
+# Reasoning for the shapes, so a later correction knows what it is correcting:
+#   rna_align     minimap2 holds the genome index in RAM; -I defaults to 8G of
+#                 target bases, so it scales with assembly size until that cap.
+#   predict_chunk Tiberius works on a fixed-length chunk, so it should be roughly
+#                 flat in assembly size and set by seq_len and batch size.
+#   mask_red      Red scans the whole assembly.
+#   compleasm     HMMER plus miniprot over the predicted proteins, not the genome.
+MEM_MODEL = {
+    "rna_align":      {"base_mb": 2000, "per_gb_mb": 6000},
+    "rna_assemble":   {"base_mb": 2000, "per_gb_mb": 1000},
+    "prot_align":     {"base_mb": 2000, "per_gb_mb": 4000},
+    "mask_red":       {"base_mb": 1000, "per_gb_mb": 3000},
+    "predict_chunk":  {"base_mb": 8000, "per_gb_mb": 0},
+    "predict_gather": {"base_mb": 1000, "per_gb_mb": 500},
+    "combine":        {"base_mb": 1000, "per_gb_mb": 500},
+    "compleasm":      {"base_mb": 4000, "per_gb_mb": 0},
+    "omark":          {"base_mb": 4000, "per_gb_mb": 0},
+    "gffcompare":     {"base_mb": 1000, "per_gb_mb": 200},
+}
+
+
+def mem_mb(rule):
+    """resources.mem_mb callable for `rule`, from the provisional model."""
+    model = MEM_MODEL[rule]
+
+    def _inner(wildcards, attempt=1):
+        gb = (genome_mb(wildcards.sample) or 1000) / 1000.0
+        est = model["base_mb"] + model["per_gb_mb"] * gb
+        # Snakemake retries get more memory: an underestimate should cost a retry,
+        # not a failed run, while the model is still a guess.
+        return int(est * attempt)
+
+    return _inner
+
+
+# The two memory peaks are minimap2's genome index build and neural inference.
+# Letting them overlap means the machine has to meet the SUM of two peaks rather
+# than the larger of them. `peak_mem` is a mutual-exclusion token, not a byte
+# count: the profiles grant exactly 1, so at most one peak rule runs at a time.
+#
+# This is a scheduling decision, not a correctness one — the run is correct
+# either way, it just needs a bigger machine. Declared here so it does not
+# depend on job ordering happening to work out.
+PEAK_RULES = ["rna_align", "predict_chunk"]
+
+
+def preflight_memory():
+    """Refuse, up front, a run whose peak will not fit the declared budget.
+
+    Failing three hours into a run with an out-of-memory kill is the worst
+    outcome for this audience: they lose the time and get an error that says
+    nothing they can act on. The genome size and the memory budget are both
+    known before any work starts, so the check belongs here.
+
+    Compares against the PROFILE's mem_mb budget, not against the machine's
+    physical RAM. The budget is what the GUI sets from detected memory, and it
+    is the number Snakemake will actually schedule within, so it is the honest
+    thing to check. Under WSL2 it is also the only correct one, since the VM's
+    allocation and the host's RAM are different numbers.
+
+    Warns rather than aborts when the budget is unset, because a developer
+    running without a profile should not be blocked by a guard meant for users.
+    """
+    resources = workflow.resource_settings.resources
+    if "mem_mb" not in resources:
+        # No budget declared at all: a developer running without a profile.
+        # Warn, do not block.
+        logger.warning(
+            "no mem_mb budget declared (no --profile?); skipping the preflight "
+            "memory check. A user-facing run must always declare one.")
+        return
+
+    # Snakemake wraps the value in a Resource object, which is NOT int-coercible.
+    # Raise rather than default to zero: a guard that quietly switches itself off
+    # when an upstream API moves is worse than no guard, because the dry run then
+    # looks clean and the OOM still happens three hours in. This exact bug shipped
+    # once already — int(raw) threw, the except swallowed it, and the check was
+    # inert through every green dry run.
+    raw = resources["mem_mb"]
+    budget = getattr(raw, "value", raw)
+    if not isinstance(budget, (int, float)) or budget <= 0:
+        raise WorkflowError(
+            f"the preflight memory check could not read the mem_mb budget "
+            f"(got {raw!r} of type {type(raw).__name__}). Snakemake's resource "
+            f"API has probably moved. Fix the accessor in preflight_memory() "
+            f"rather than removing the check.")
+
+    problems = []
+    for sample in SAMPLES:
+        size = genome_mb(sample)
+        if size is None:
+            continue
+        for rule in MEM_MODEL:
+            if rule == "rna_align" and not has_rnaseq(sample):
+                continue
+            if rule == "prot_align" and not has_proteins(sample):
+                continue
+            if rule == "mask_red" and not config["mask"]["enabled"]:
+                continue
+            m = MEM_MODEL[rule]
+            est = m["base_mb"] + m["per_gb_mb"] * (size / 1000.0)
+            if est > budget:
+                problems.append(
+                    f"  {sample} ({size:.0f} Mb): {rule} needs about "
+                    f"{est/1000:.1f} GB, budget is {budget/1000:.1f} GB")
+
+    if problems:
+        raise WorkflowError(
+            "This run is expected to exceed the memory budget before it starts:\n"
+            + "\n".join(problems)
+            + "\n\nOptions: use a machine with more memory, raise the profile's "
+              "mem_mb, or drop the larger genomes from the test set. These are "
+              "PROVISIONAL estimates (see MEM_MODEL in common.smk) — if a "
+              "measured benchmark shows them to be too pessimistic, correct the "
+              "model rather than removing the check."
+        )
+
+
 def active_rules():
     """Rule names this configuration will actually execute.
 
@@ -257,3 +392,9 @@ def combine_inputs(wildcards):
     if has_proteins(wildcards.sample):
         out["hints"] = WORK / wildcards.sample / "prot" / "miniprot.gff"
     return out
+
+
+# Runs last: preflight_memory() uses has_rnaseq and has_proteins, which are
+# defined below the function itself. Called here rather than at the point of
+# definition so the ordering is explicit instead of accidental.
+preflight_memory()

@@ -66,6 +66,8 @@ rule import_genome:
         fasta = WORK / "{sample}" / "genome.fa",
     params:
         mode = lambda w, input: stage_mode(input.fasta),
+    benchmark:
+        WORK / "{sample}" / "benchmark" / "import_genome.tsv",
     log:
         WORK / "{sample}" / "logs" / "import_genome.log",
     shell:

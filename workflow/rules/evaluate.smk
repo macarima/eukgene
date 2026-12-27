@@ -18,6 +18,8 @@ rule gffcompare:
         stats = WORK / "{sample}" / "eval" / "gffcompare.stats",
     params:
         prefix = lambda w, output: str(output.stats)[: -len(".stats")],
+    benchmark:
+        WORK / "{sample}" / "benchmark" / "gffcompare.tsv",
     log:
         WORK / "{sample}" / "logs" / "gffcompare.log",
     conda:
@@ -35,6 +37,8 @@ rule compleasm:
     params:
         lineage = lambda w: config["evaluate"]["compleasm_lineage"],
     threads: 8
+    benchmark:
+        WORK / "{sample}" / "benchmark" / "compleasm.tsv",
     log:
         WORK / "{sample}" / "logs" / "compleasm.log",
     conda:
@@ -49,6 +53,8 @@ rule omark:
     output:
         summary = WORK / "{sample}" / "eval" / "omark" / "summary.txt",
     threads: 4
+    benchmark:
+        WORK / "{sample}" / "benchmark" / "omark.tsv",
     log:
         WORK / "{sample}" / "logs" / "omark.log",
     conda:
@@ -63,6 +69,8 @@ rule extract_proteins:
         fasta = WORK / "{sample}" / "genome.fa",
     output:
         proteins = WORK / "{sample}" / "eval" / "proteins.fa",
+    benchmark:
+        WORK / "{sample}" / "benchmark" / "extract_proteins.tsv",
     log:
         WORK / "{sample}" / "logs" / "extract_proteins.log",
     conda:

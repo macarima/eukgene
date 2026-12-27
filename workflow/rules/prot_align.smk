@@ -7,6 +7,10 @@ rule prot_align:
     output:
         gff = WORK / "{sample}" / "prot" / "miniprot.gff",
     threads: 8
+    resources:
+        mem_mb = mem_mb("prot_align"),
+    benchmark:
+        WORK / "{sample}" / "benchmark" / "prot_align.tsv",
     log:
         WORK / "{sample}" / "logs" / "prot_align.log",
     conda:
