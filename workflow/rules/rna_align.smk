@@ -33,11 +33,5 @@ rule rna_align:
     params:
         # Keep the index single-part: see the module docstring.
         index_batch = lambda w: f"{max(4, int((genome_mb(w.sample) or 4000) / 1000) + 1)}G",
-    shell:
-        r"""
-        set -euo pipefail
-        minimap2 -ax splice -I {params.index_batch} -t {threads} \
-          {input.fasta} {input.reads} 2> {log} \
-          | samtools sort -@ 2 -o {output.bam} -
-        samtools index {output.bam}
-        """
+    script:
+        "../scripts/rna_align.py"

@@ -15,5 +15,5 @@ rule prot_align:
         WORK / "{sample}" / "logs" / "prot_align.log",
     conda:
         "../envs/miniprot.yaml"
-    shell:
-        "miniprot -t {threads} --gff {input.fasta} {input.proteins} > {output.gff} 2> {log}"
+    script:
+        "../scripts/prot_align.py"

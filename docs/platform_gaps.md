@@ -45,17 +45,24 @@ See `docs/masking.md` for the coupling with model choice.
 
 ## Windows
 
-WSL2, per the design doc. Two real blockers for native Windows, and one that
-turned out not to be:
+**Native first** (user decision, 2026-12-28); WSL2 only for what cannot run
+natively. An earlier version of this file called two things blockers. Both were
+wrong:
 
-* **bioconda is Linux and macOS only**, so minimap2, miniprot, StringTie2,
-  gffcompare and Red would all have to be built and maintained by us.
-* **HMMER depends on POSIX** (pthreads and more) under compleasm. PyHMMER
-  patches HMMER/Easel for portability, so there is a route, but it means
-  changing compleasm to use PyHMMER instead of the binaries.
-* **Not a blocker: TensorFlow.** This list previously said `tensorflow-intel`
-  stalled at 2.18.0 and was archived, concluding Tiberius had no native-Windows
-  future. True of `tensorflow-intel`, not of `tensorflow`, which publishes
-  `win_amd64` wheels for every version in Tiberius's allowed range (2.17-2.20)
-  and beyond. Native Windows TensorFlow is CPU-only, so GPU still needs WSL2,
-  but the dependency itself is not the obstacle.
+* *"bioconda has no Windows channel."* True, and it only means we build the tools
+  ourselves. minimap2, miniprot, samtools, StringTie, gffcompare, gffread and Red
+  all cross-compile, with output identical to Linux. See `windows/native/`.
+* *"HMMER depends on POSIX."* The author's BUSCO Studio already ships a native
+  `hmmsearch.exe`, cross-compiled with mingw-w64.
+
+| Part | Native Windows |
+|---|---|
+| minimap2, miniprot, samtools, StringTie, gffcompare, gffread, Red | yes, `windows/native/` |
+| Workflow rules | no rule uses a shell; see `workflow/scripts/_proc.py` |
+| Tiberius on the CPU | `tensorflow` publishes `win_amd64` wheels. Install plain `tensorflow`: the `[and-cuda]` extra that `hidten[tensorflow]` pulls in has no Windows packages |
+| Tiberius on an NVIDIA GPU | no. TensorFlow dropped native Windows GPU support after 2.10 |
+| compleasm, OMArk | evaluation only, not part of the user's app |
+| `datasets` (NCBI) | benchmark downloads only |
+
+Set `PYTHONUTF8=1` when starting Snakemake. Python otherwise reads our UTF-8
+files in the system code page, which is not UTF-8 on Korean Windows.

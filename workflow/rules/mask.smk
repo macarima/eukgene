@@ -16,9 +16,13 @@ rule mask_external:
     input:
         fasta = lambda w: config["mask"]["external_fasta"],
     output:
-        WORK / "{sample}" / "mask" / "genome.softmasked.fa",
-    shell:
-        "ln -sf $(realpath {input.fasta}) {output}"
+        fasta = WORK / "{sample}" / "mask" / "genome.softmasked.fa",
+    params:
+        mode = "link",
+    log:
+        WORK / "{sample}" / "logs" / "mask_external.log",
+    script:
+        "../scripts/import_genome.py"
 
 
 rule mask_red:

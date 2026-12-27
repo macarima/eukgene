@@ -51,7 +51,7 @@ def merge(chunk_paths, out_path, expected_chunks=None):
                 f"file means the chunk did not finish, not that it found "
                 f"nothing. Refusing to write a short annotation.")
 
-    with open(out_path, "w") as out:
+    with open(out_path, "w", encoding="utf-8", newline="\n") as out:
         out.write("##gff-version 3\n")
         for path in sorted(chunk_paths):
             for line in Path(path).read_text().splitlines():

@@ -3,7 +3,7 @@
 name: Windows tools
 on:
   push:
-    paths: ["windows/native/**", ".github/workflows/windows-tools.yml"]
+    paths: ["windows/native/**", "workflow/**", "tests/**", ".github/workflows/windows-tools.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -42,3 +42,18 @@ jobs:
       - run: tar xzf check.tar.gz
       - run: windows/native/run_tools.sh bin data stringtie_tests out_windows
       - run: diff -rq out_linux out_windows && echo "identical to Linux"
+  # The workflow itself on native Windows: Snakemake, our rules and our builds.
+  workflow:
+    needs: build
+    runs-on: windows-2025
+    env: {PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - uses: actions/download-artifact@v4
+        with: {name: windows-tools, path: bin}
+      - run: pip install -q snakemake pytest pyyaml
+      - run: |
+          $env:PATH = "$pwd\bin;$env:PATH"
+          python -m pytest -q tests

@@ -112,9 +112,9 @@ def test_minimap2_index_batch_is_explicit():
     """Past `-I` minimap2 builds a multi-part index, whose mapping qualities its
     own man page calls incorrect. Leaving `-I` at its 8G default would silently
     degrade evidence for any assembly over 8 Gb, which is reachable in plants."""
-    text = (RULES / "rna_align.smk").read_text()
-    assert "-I {params.index_batch}" in text
-    assert "index_batch" in text
+    assert "index_batch" in (RULES / "rna_align.smk").read_text(encoding="utf-8")
+    script = RULES.parent / "scripts" / "rna_align.py"
+    assert '"-I", snakemake.params.index_batch' in script.read_text(encoding="utf-8")
 
 
 # --------------------------------------------------------------- preflight

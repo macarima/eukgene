@@ -1,10 +1,10 @@
 """Import and export across the Windows/Linux boundary.
 
-Windows is the first target platform and runs under WSL2, where crossing the
-file-system boundary is the one documented performance regression (Microsoft's
+Native Windows, macOS and Linux have no boundary. This matters for a run inside
+WSL2, where crossing it is the one documented performance regression: Microsoft's
 own comparison table marks "Performance across OS file systems" as a WSL 2
-weakness and WSL 1 strength, and tells you to keep project files on the same
-operating system as the tools). Inside the Linux file system WSL 2 is fast.
+weakness, and tells you to keep project files on the same operating system as the
+tools. Inside the Linux file system WSL 2 is fast.
 
 With multi-gigabyte assemblies, BAMs and intermediates, that is not a detail.
 So the layout is:
@@ -18,8 +18,7 @@ enforceable rather than aspirational.
 The user never has to know. They pick a file in Explorer and get results back
 where they expect them; the staging is ours to hide.
 
-On macOS and Linux there is no boundary, so `io.stage` defaults to auto and
-these rules degrade to a symlink instead of a copy.
+Without a boundary, `io.stage: auto` makes these rules a link instead of a copy.
 """
 
 
@@ -70,16 +69,8 @@ rule import_genome:
         WORK / "{sample}" / "benchmark" / "import_genome.tsv",
     log:
         WORK / "{sample}" / "logs" / "import_genome.log",
-    shell:
-        r"""
-        set -euo pipefail
-        if [ "{params.mode}" = "copy" ]; then
-          echo "staging {input.fasta} into the Linux file system (one copy)" >> {log}
-          cp -- "{input.fasta}" {output.fasta}
-        else
-          ln -sf "$(realpath -- "{input.fasta}")" {output.fasta}
-        fi
-        """
+    script:
+        "../scripts/import_genome.py"
 
 
 rule export_results:
@@ -99,15 +90,5 @@ rule export_results:
         dest = lambda w: config["io"]["export_dir"],
     log:
         WORK / "{sample}" / "logs" / "export.log",
-    shell:
-        r"""
-        set -euo pipefail
-        if [ -z "{params.dest}" ] || [ "{params.dest}" = "None" ]; then
-          echo "io.export_dir not set; leaving results in place" | tee {output.marker} >> {log}
-          exit 0
-        fi
-        mkdir -p "{params.dest}/{wildcards.sample}"
-        cp -- {input.gff} {input.proteins} {input.citations} {input.bib} \
-              "{params.dest}/{wildcards.sample}/"
-        echo "exported to {params.dest}/{wildcards.sample}" | tee {output.marker} >> {log}
-        """
+    script:
+        "../scripts/export_results.py"

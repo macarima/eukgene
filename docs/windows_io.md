@@ -1,5 +1,8 @@
 # WSL2 and the file-system boundary
 
+> **Applies only when a run uses WSL2.** Windows is native first since 2026-12-28
+> (`docs/platform_gaps.md`), and a native run has no boundary to cross.
+
 Is WSL2 slower than native Windows? For this workload: **compute, no; file
 access across the Windows/Linux boundary, yes — and that is the part that would
 hurt us.**

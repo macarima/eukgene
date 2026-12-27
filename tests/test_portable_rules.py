@@ -1,0 +1,100 @@
+"""The workflow must run on native Windows, where there is no bash.
+
+The end-to-end test really runs the evidence rules through Snakemake. It needs
+the tools on PATH and skips without them; CI runs it on Windows with our own
+builds (.github/workflows/windows-tools.yml).
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "workflow" / "scripts"))
+
+import _proc  # noqa: E402
+
+
+def py(code):
+    return [sys.executable, "-c", code]
+
+
+def test_no_rule_uses_a_shell():
+    """`shell:` picks a different shell per platform. Use _proc from a script."""
+    for smk in (ROOT / "workflow").rglob("*.smk"):
+        assert not re.search(r"^\s+shell:", smk.read_text(encoding="utf-8"), re.M), smk.name
+
+
+def test_stdout_is_not_translated(tmp_path):
+    out = tmp_path / "out"
+    _proc.run(py("import sys; sys.stdout.buffer.write(b'a\\n\\x1ab\\r\\n')"), tmp_path / "log", stdout=out)
+    assert out.read_bytes() == b"a\n\x1ab\r\n"
+
+
+def test_failure_reports_the_code_and_the_log(tmp_path):
+    with pytest.raises(SystemExit, match="(?s)code 3.*what went wrong"):
+        _proc.run(py("import sys; print('what went wrong', file=sys.stderr); sys.exit(3)"), tmp_path / "log")
+
+
+def test_missing_tool_is_named(tmp_path):
+    with pytest.raises(SystemExit, match="no-such-tool was not found"):
+        _proc.run(["no-such-tool"], tmp_path / "log")
+
+
+@pytest.mark.parametrize("first,second", [
+    ("import sys; sys.exit(4)", "import sys; sys.stdin.read()"),
+    ("print('x')", "import sys; sys.stdin.read(); sys.exit(4)"),
+])
+def test_pipe_fails_when_either_side_fails(tmp_path, first, second):
+    with pytest.raises(SystemExit, match="code 4"):
+        _proc.pipe(py(first), py(second), tmp_path / "log")
+
+
+@pytest.mark.parametrize("broken", [(), ("symlink",), ("symlink", "link")])
+def test_link_falls_back_to_a_copy(tmp_path, monkeypatch, broken):
+    """Windows without developer mode refuses symlinks; another drive, hard links."""
+    def refuse(*_):
+        raise OSError("not permitted")
+    for name in broken:
+        monkeypatch.setattr(os, name, refuse)
+    src, dst = tmp_path / "src", tmp_path / "sub" / "dst"
+    src.write_text("ACGT")
+    for _ in range(2):  # a rerun replaces what is there
+        _proc.link_or_copy(src, dst)
+        assert dst.read_text() == "ACGT"
+    assert src.read_text() == "ACGT"
+
+
+TOOLS = ["snakemake", "minimap2", "samtools", "miniprot"]
+
+
+@pytest.mark.skipif(any(shutil.which(t) is None for t in TOOLS), reason=f"needs {TOOLS}")
+def test_evidence_rules_end_to_end(tmp_path):
+    """Import, align RNA and align proteins, from a folder with a space and Korean."""
+    data = tmp_path / "한글 폴더"
+    subprocess.run([sys.executable, ROOT / "windows/native/make_testdata.py", data], check=True)
+    table = data / "samples.tsv"
+    table.write_text(
+        "sample\tspecies\tclade\tmodel_cfg\tgenome_mb\tfasta\trnaseq\tproteins\n"
+        f"toy\tToy\tFungi\tfungi\t3\t{data / 'genome.fa'}\t{data / 'reads.fq'}\t{data / 'prot.fa'}\n",
+        encoding="utf-8",
+    )
+    work = data / "results"
+    targets = [work / "toy" / "rna" / "aligned.bam", work / "toy" / "prot" / "miniprot.gff"]
+    done = subprocess.run(
+        ["snakemake", "--cores", "2", "--resources", "peak_mem=1", "mem_mb=14000",
+         "--config", f"test_set={table.as_posix()}", f"workdir={work.as_posix()}",
+         "--", *(t.as_posix() for t in targets)],
+        cwd=ROOT, env={**os.environ, "PYTHONUTF8": "1"},
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-6000:]
+    count = subprocess.run(["samtools", "view", "-c", "-F", "2308", str(targets[0])],
+                           capture_output=True, text=True, check=True)
+    assert int(count.stdout) > 4000
+    assert (targets[0].parent / "aligned.bam.bai").exists()
+    assert "\tmRNA\t" in targets[1].read_text()
