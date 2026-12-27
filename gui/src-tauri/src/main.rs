@@ -113,7 +113,9 @@ fn install(app: AppHandle) -> Answer<()> {
     command.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
         .arg(shipped(&app, "pipeline")?.join("windows").join("setup.ps1"))
         .arg("-Tools").arg(shipped(&app, "tools")?)
-        .arg("-Dir").arg(engine());
+        .arg("-Dir").arg(engine())
+        // PowerShell 7 sets it to its own modules, which break Windows PowerShell.
+        .env_remove("PSModulePath");
     start(&app, command, None, move |code| {
         if code == 0 && std::fs::write(engine().join("studio.txt"), stamp).is_err() {
             return 1;
