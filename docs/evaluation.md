@@ -50,6 +50,21 @@ without allowing a real regression.
 regression genome: small enough to run on CPU every time, with a published
 baseline to diff against. The full test set runs at the end of each stage.
 
+**It is also an exact oracle, not just a fast smoke test.** All four upstream
+Paludamentum test fixtures use this same genome, and running their classifier
+JSON reproduces the p-values recorded in those fixtures to 2e-16. That gives the
+tier 1 combiner something better than a tolerance check: a known-correct
+reference output to diff against, from the authors of the tool we are wrapping.
+
+Worth stating why that matters. Everything else in this harness compares a number
+to a number with a tolerance, which catches a regression but cannot tell a
+correct implementation from one that is wrong in the same direction as the
+baseline. An oracle at full numeric precision can. Wire it in when the combiner
+is written (stage 3) rather than re-deriving a weaker test then.
+
+Credit: found by the Paludamentum analysis thread, which verified the match by
+running the classifier rather than reading the fixtures.
+
 ## Citation list in the run report
 
 Every run writes `report/citations.bib` and `report/citations.txt`: the tools

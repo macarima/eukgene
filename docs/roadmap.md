@@ -34,4 +34,8 @@ afterwards leaves run-state management inconsistent.
   Tiberius with extrinsic evidence and combines the result with the ab initio
   prediction — which is tier 1. Read its combination rule before writing ours.
 * compleasm on osx-arm64 (docs/platform_gaps.md).
+* Whether to adopt Paludamentum's protein-evidence path, which would bring
+  DIAMOND (GPL-3) into the bundle as the first copyleft dependency. Permitted,
+  but decide it deliberately instead of inheriting it. See
+  THIRD_PARTY_LICENSES.md.
 * Whether Red stays in the bundle at all (docs/masking.md).

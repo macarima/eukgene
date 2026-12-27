@@ -37,6 +37,12 @@ Keep the two in step: a tool added to an env file belongs here and there.
   the dependency set. If one is added, the build must ship the licence notice and
   the matching source bundle. Everything here is public anyway, so this is a
   packaging checklist item rather than a constraint.
+  * **Watch item: DIAMOND is GPL-3** (verified against its LICENSE file). It is
+    not a dependency today — protein hints come from miniprot — but Paludamentum's
+    protein-evidence path uses it, so adopting that path would put the first
+    copyleft tool in the bundle. Permitted under the all-public policy; it just
+    moves the notice-and-source obligation from hypothetical to real. Decide
+    deliberately rather than inheriting it by porting a pipeline.
 * **Red** — public domain for the algorithm with custom terms on the
   distribution; re-check the terms before bundling the binary in a release.
 * **Repeat libraries are not bundled.** RepeatMasker's licence (OSL) and Dfam
@@ -52,5 +58,24 @@ rely on, and it is not MIT-compatible in the simple way the rest of this stack i
 
 So: study its combination rule and reimplement, or reuse only its MIT-licensed
 files with their notices intact. Do not port Artistic-1.0 code into this
-repository. The licence audit lives in
+repository. The per-file audit lives in
 `docs/paludamentum_license_inventory.tsv`.
+
+Three details that change what you would actually have to do:
+
+* **The 9 MIT files are BRAKER4 code, so credit BRAKER4, not Paludamentum.**
+  Every one carries a header of the form "Copied from BRAKER4 ... Copyright (c)
+  2025 Katharina Hoff. MIT License, see LICENSE-BRAKER4" (verified directly
+  against two of them upstream). Reusing one means shipping `LICENSE-BRAKER4`
+  and Katharina Hoff's copyright line — attributing it to Paludamentum would be
+  wrong.
+* **The FANTASIA GO-annotation path is out of scope, and nothing is taken from
+  history.** An AGPL-licensed file (`bin/fantasia_generate_embeddings.py`) and
+  `LICENSE-FANTASIA-Lite` existed but were removed in commit 22333e5
+  (2026-12-04); both are 404 at HEAD, and no "AGPL" or "Affero" string remains
+  in the tree. The rule is therefore not "exclude the AGPL file" but: take
+  nothing from any commit before 22333e5, and leave the FANTASIA path alone.
+  Note that `bin/fantasia_decorate_gff3.py` and `bin/fantasia_summary.py` are
+  MIT/BRAKER4 despite the name — the prefix is not a licence signal.
+* **Masking does not conflict.** Upstream does not assume masking either, so our
+  masking-off default needs no reconciliation with anything borrowed here.
