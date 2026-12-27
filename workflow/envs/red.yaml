@@ -1,0 +1,4 @@
+# WARNING: linux-64 only as of 2026-12. Masking is OFF by default, so this env
+# is only built when mask.engine == "red". See docs/masking.md.
+channels: [conda-forge, bioconda]
+dependencies: [red]

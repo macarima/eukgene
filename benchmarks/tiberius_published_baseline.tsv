@@ -1,0 +1,117 @@
+clade	species	accession	tool	exon_sn	exon_pr	exon_f1	gene_sn	gene_pr	gene_f1
+Fungi	Agaricus bisporus	GCF_000300555.1	Helixer	67.6	57.9	62.4	23.1	18.7	20.7
+Fungi	Agaricus bisporus	GCF_000300555.1	ANNEVO	74.2	68.4	71.2	32.7	31.1	31.9
+Fungi	Agaricus bisporus	GCF_000300555.1	Tiberius	79.6	77.5	78.5	44.0	44.3	44.1
+Fungi	Agaricus bisporus	GCF_000300555.1	BRAKER3	74.6	78.2	76.4	45.7	52.4	48.8
+Fungi	Cryphonectria parasitica	GCF_011745365.1	Helixer	59.9	52.3	55.8	39.7	32.1	35.5
+Fungi	Cryphonectria parasitica	GCF_011745365.1	ANNEVO	59.3	58.1	58.7	39.8	36.3	38.0
+Fungi	Cryphonectria parasitica	GCF_011745365.1	Tiberius	62.3	65.6	63.9	45.2	43.6	44.4
+Fungi	Cryphonectria parasitica	GCF_011745365.1	BRAKER3	59.8	65.6	62.6	45.5	47.9	46.7
+Fungi	Parastagonospora nodorum	GCF_000146915.1	Helixer	37.5	38.0	37.7	22.3	24.2	23.2
+Fungi	Parastagonospora nodorum	GCF_000146915.1	ANNEVO	43.0	47.0	44.9	27.9	32.5	30.0
+Fungi	Parastagonospora nodorum	GCF_000146915.1	Tiberius	45.6	53.7	49.3	32.0	38.8	35.1
+Fungi	Parastagonospora nodorum	GCF_000146915.1	BRAKER3	38.6	54.3	45.1	29.4	42.4	34.7
+Fungi	Puccinia striiformis	GCF_021901695.1	Helixer	66.1	43.2	52.3	28.5	19.4	23.1
+Fungi	Puccinia striiformis	GCF_021901695.1	ANNEVO	58.6	54.0	56.2	24.9	24.2	24.5
+Fungi	Puccinia striiformis	GCF_021901695.1	Tiberius	67.9	66.3	67.1	38.4	37.3	37.8
+Fungi	Puccinia striiformis	GCF_021901695.1	BRAKER3	64.5	85.1	73.4	48.0	66.7	55.8
+Fungi	Punctularia strigosozonata	GCF_000264995.1	Helixer	74.7	61.1	67.2	30.8	24.6	27.4
+Fungi	Punctularia strigosozonata	GCF_000264995.1	ANNEVO	76.9	68.2	72.3	35.0	31.5	33.2
+Fungi	Punctularia strigosozonata	GCF_000264995.1	Tiberius	82.3	77.5	79.8	47.4	46.0	46.7
+Fungi	Punctularia strigosozonata	GCF_000264995.1	BRAKER3	72.4	78.5	75.3	45.5	52.2	48.6
+Fungi	Tilletiopsis washingtonensis	GCF_003144115.1	Helixer	83.4	70.6	76.5	48.9	40.6	44.4
+Fungi	Tilletiopsis washingtonensis	GCF_003144115.1	ANNEVO	84.7	80.8	82.7	53.0	56.2	54.6
+Fungi	Tilletiopsis washingtonensis	GCF_003144115.1	Tiberius	87.9	85.0	86.4	61.3	66.4	63.7
+Fungi	Tilletiopsis washingtonensis	GCF_003144115.1	BRAKER3	72.8	85.3	78.6	48.5	66.6	56.1
+Fungi	Average		Helixer	64.9	53.8	58.7	32.2	26.6	29.0
+Fungi	Average		ANNEVO	66.1	62.8	64.3	35.6	35.3	35.4
+Fungi	Average		Tiberius	70.9	70.9	70.9	44.7	46.1	45.3
+Fungi	Average		BRAKER3	63.8	74.5	68.6	43.8	54.7	48.5
+Chlorophyta	Bathycoccus prasinos	GCF_002220235.1	Tiberius	48.4	51.1	49.7	48.2	52.1	50.1
+Chlorophyta	Bathycoccus prasinos	GCF_002220235.1	BRAKER3	41.2	44.4	42.7	38.5	51.2	44.0
+Chlorophyta	Edaphochlamys debaryana	GCA_016858145.1	Tiberius	84.3	82.8	83.5	41.2	37.6	39.3
+Chlorophyta	Edaphochlamys debaryana	GCA_016858145.1	BRAKER3	61.1	89.3	72.6	45.7	60.1	51.9
+Chlorophyta	Average		Tiberius	66.3	67.0	66.6	44.7	44.9	44.7
+Chlorophyta	Average		BRAKER3	51.2	66.8	57.6	42.1	55.7	47.9
+Bacillariophyta	Phaeodactylum tricornutum	GCF_000150955.2	Tiberius	58.7	70.0	63.9	57.7	62.7	60.1
+Bacillariophyta	Phaeodactylum tricornutum	GCF_000150955.2	BRAKER3	59.8	67.3	63.3	60.4	69.5	64.6
+Bacillariophyta	Thalassiosira pseudonana	Filloramo et al. (SP2/ZDZQFE)	Tiberius	74.8	80.0	77.3	67.0	69.8	68.4
+Bacillariophyta	Thalassiosira pseudonana	Filloramo et al. (SP2/ZDZQFE)	BRAKER3	60.3	77.8	67.9	57.6	76.3	65.6
+Bacillariophyta	Average		Tiberius	66.8	75.0	70.6	62.4	66.2	64.2
+Bacillariophyta	Average		BRAKER3	60.0	72.5	65.6	59.0	72.9	65.1
+Insecta	Bombyx mori	GCF_030269925.1	Helixer	80.1	73.0	76.4	34.7	30.9	32.7
+Insecta	Bombyx mori	GCF_030269925.1	ANNEVO	80.2	80.0	80.1	41.2	40.5	40.8
+Insecta	Bombyx mori	GCF_030269925.1	Tiberius	77.8	85.6	81.5	60.2	41.9	49.4
+Insecta	Bombyx mori	GCF_030269925.1	BRAKER3	81.7	94.2	87.5	73.1	79.7	76.3
+Insecta	Cataglyphis hispanica	GCF_021464435.1	Helixer	81.5	80.9	81.2	51.8	45.4	48.4
+Insecta	Cataglyphis hispanica	GCF_021464435.1	ANNEVO	80.8	83.5	82.1	52.1	50.5	51.3
+Insecta	Cataglyphis hispanica	GCF_021464435.1	Tiberius	84.1	86.0	85.0	72.4	47.8	57.6
+Insecta	Cataglyphis hispanica	GCF_021464435.1	BRAKER3	85.4	88.8	87.1	81.1	60.3	69.2
+Insecta	Colias croceus	GCF_905220415.1	Helixer	85.0	75.1	79.7	42.6	35.5	38.7
+Insecta	Colias croceus	GCF_905220415.1	ANNEVO	83.6	82.9	83.2	47.2	47.3	47.2
+Insecta	Colias croceus	GCF_905220415.1	Tiberius	87.2	90.6	88.9	69.3	60.3	64.5
+Insecta	Colias croceus	GCF_905220415.1	BRAKER3	82.8	93.2	87.7	73.8	77.6	75.7
+Insecta	Danaus plexippus	GCF_018135715.1	Helixer	84.8	79.5	82.1	48.5	41.9	45.0
+Insecta	Danaus plexippus	GCF_018135715.1	ANNEVO	83.7	83.9	83.8	51.4	50.7	51.0
+Insecta	Danaus plexippus	GCF_018135715.1	Tiberius	87.5	91.5	89.5	73.9	62.1	67.5
+Insecta	Danaus plexippus	GCF_018135715.1	BRAKER3	86.7	93.5	90.0	80.8	74.4	77.5
+Insecta	Drosophila melanogaster	GCF_000001215.4	Helixer	79.2	84.1	81.6	68.9	66.0	67.4
+Insecta	Drosophila melanogaster	GCF_000001215.4	ANNEVO	77.5	86.0	81.5	66.7	68.5	67.6
+Insecta	Drosophila melanogaster	GCF_000001215.4	Tiberius	81.1	90.7	85.6	79.6	69.5	74.2
+Insecta	Drosophila melanogaster	GCF_000001215.4	BRAKER3	83.8	94.9	89.0	85.7	89.6	87.6
+Insecta	Leptidea sinapis	GCF_905404315.1	Helixer	78.9	59.6	67.9	28.9	21.4	24.6
+Insecta	Leptidea sinapis	GCF_905404315.1	ANNEVO	80.6	70.2	75.0	40.3	33.8	36.8
+Insecta	Leptidea sinapis	GCF_905404315.1	Tiberius	80.3	74.3	77.2	60.1	30.9	40.8
+Insecta	Leptidea sinapis	GCF_905404315.1	BRAKER3	75.1	86.5	80.4	68.5	68.0	68.2
+Insecta	Nymphalis io	GCF_905147045.1	Helixer	84.2	74.3	78.9	42.9	35.5	38.9
+Insecta	Nymphalis io	GCF_905147045.1	ANNEVO	84.5	80.3	82.3	52.1	46.6	49.2
+Insecta	Nymphalis io	GCF_905147045.1	Tiberius	87.2	86.9	87.0	71.3	50.1	58.8
+Insecta	Nymphalis io	GCF_905147045.1	BRAKER3	85.2	94.5	89.6	79.9	81.3	80.6
+Insecta	Osmia bicornis	GCF_907164935.1	Helixer	77.2	77.7	77.4	43.9	41.7	42.8
+Insecta	Osmia bicornis	GCF_907164935.1	ANNEVO	75.8	81.2	78.4	44.4	47.1	45.7
+Insecta	Osmia bicornis	GCF_907164935.1	Tiberius	80.6	79.2	79.9	66.8	36.4	47.1
+Insecta	Osmia bicornis	GCF_907164935.1	BRAKER3	81.2	89.7	85.2	72.5	64.6	68.3
+Insecta	Tribolium castaneum	GCF_031307605.1	Helixer	53.3	48.1	50.6	20.9	15.7	17.9
+Insecta	Tribolium castaneum	GCF_031307605.1	ANNEVO	68.5	74.2	71.2	39.8	39.0	39.4
+Insecta	Tribolium castaneum	GCF_031307605.1	Tiberius	74.6	81.8	78.0	60.4	46.7	52.7
+Insecta	Tribolium castaneum	GCF_031307605.1	BRAKER3	83.2	90.7	86.8	80.2	74.6	77.3
+Insecta	Vanessa cardui	GCF_905220365.1	Helixer	85.2	75.0	79.8	43.7	37.8	40.5
+Insecta	Vanessa cardui	GCF_905220365.1	ANNEVO	85.4	84.1	84.7	52.5	51.8	52.1
+Insecta	Vanessa cardui	GCF_905220365.1	Tiberius	88.0	87.1	87.5	69.5	50.5	58.5
+Insecta	Vanessa cardui	GCF_905220365.1	BRAKER3	84.0	93.8	88.6	73.6	78.3	75.9
+Insecta	Zerene cesonia	GCF_012273895.1	Helixer	85.1	73.9	79.1	41.0	34.1	37.2
+Insecta	Zerene cesonia	GCF_012273895.1	ANNEVO	84.5	80.8	82.6	47.6	44.7	46.1
+Insecta	Zerene cesonia	GCF_012273895.1	Tiberius	87.3	89.3	88.3	66.0	59.0	62.3
+Insecta	Zerene cesonia	GCF_012273895.1	BRAKER3	73.8	93.1	82.3	71.5	73.7	72.6
+Insecta	Average		Helixer	79.5	72.8	75.9	42.5	36.9	39.5
+Insecta	Average		ANNEVO	80.5	80.6	80.5	48.7	47.3	47.9
+Insecta	Average		Tiberius	83.2	85.7	84.4	68.1	50.5	57.6
+Insecta	Average		BRAKER3	82.1	92.1	86.7	76.4	74.7	75.4
+Vertebrata	Archocentrus centrarchus	GCF_007364275.1	Helixer	82.2	68.7	74.8	24.2	20.7	22.3
+Vertebrata	Archocentrus centrarchus	GCF_007364275.1	ANNEVO	84.1	80.7	82.4	43.0	40.6	41.8
+Vertebrata	Archocentrus centrarchus	GCF_007364275.1	Tiberius	88.2	86.1	87.1	64.3	53.6	58.5
+Vertebrata	Archocentrus centrarchus	GCF_007364275.1	BRAKER3	76.9	94.3	84.7	69.4	79.4	74.1
+Vertebrata	Betta splendens	GCF_900634795.4	Helixer	82.5	79.0	80.7	32.3	30.0	31.1
+Vertebrata	Betta splendens	GCF_900634795.4	ANNEVO	84.2	86.5	85.3	47.6	47.0	47.3
+Vertebrata	Betta splendens	GCF_900634795.4	Tiberius	88.8	93.5	91.1	72.2	68.3	70.2
+Vertebrata	Betta splendens	GCF_900634795.4	BRAKER3	84.5	96.4	90.1	77.9	84.6	81.1
+Vertebrata	Gallus gallus	GCF_016700215.2	Helixer	78.1	72.2	75.0	26.3	25.7	26.0
+Vertebrata	Gallus gallus	GCF_016700215.2	ANNEVO	77.3	84.5	80.7	37.6	40.3	38.9
+Vertebrata	Gallus gallus	GCF_016700215.2	Tiberius	82.1	89.9	85.8	60.3	57.9	59.1
+Vertebrata	Gallus gallus	GCF_016700215.2	BRAKER3	76.7	96.2	85.4	69.9	82.7	75.8
+Vertebrata	Pristiophorus japonicus	GCF_044704955.1	Helixer	67.6	47.0	55.4	9.6	6.4	7.7
+Vertebrata	Pristiophorus japonicus	GCF_044704955.1	ANNEVO	77.9	66.2	71.6	25.4	17.5	20.7
+Vertebrata	Pristiophorus japonicus	GCF_044704955.1	Tiberius	80.3	67.5	73.3	38.9	17.0	23.7
+Vertebrata	Pristiophorus japonicus	GCF_044704955.1	BRAKER3	62.3	94.3	75.0	52.7	73.3	61.3
+Vertebrata	Takifugu rubripes	GCF_901000725.2	Helixer	80.9	75.7	78.2	27.2	24.8	25.9
+Vertebrata	Takifugu rubripes	GCF_901000725.2	ANNEVO	82.9	83.4	83.1	42.7	41.4	42.0
+Vertebrata	Takifugu rubripes	GCF_901000725.2	Tiberius	87.1	91.2	89.1	66.6	61.8	64.1
+Vertebrata	Takifugu rubripes	GCF_901000725.2	BRAKER3	80.3	96.2	87.5	75.1	83.8	79.2
+Vertebrata	Zootoca vivipara	GCF_963506605.1	Helixer	81.2	66.4	73.1	20.3	18.6	19.4
+Vertebrata	Zootoca vivipara	GCF_963506605.1	ANNEVO	83.4	78.8	81.0	36.9	33.0	34.8
+Vertebrata	Zootoca vivipara	GCF_963506605.1	Tiberius	87.3	89.0	88.1	60.0	52.5	56.0
+Vertebrata	Zootoca vivipara	GCF_963506605.1	BRAKER3	80.3	93.8	86.5	71.7	77.0	74.3
+Vertebrata	Average		Helixer	77.5	69.2	72.9	39.4	34.9	36.9
+Vertebrata	Average		ANNEVO	78.0	77.9	77.8	45.3	44.9	44.9
+Vertebrata	Average		Tiberius	85.6	86.2	85.8	60.4	51.9	55.3
+Vertebrata	Average		BRAKER3	76.8	95.2	84.9	69.5	80.1	74.3

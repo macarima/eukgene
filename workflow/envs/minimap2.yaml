@@ -1,0 +1,4 @@
+channels: [conda-forge, bioconda]
+dependencies:
+  - minimap2
+  - samtools

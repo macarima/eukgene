@@ -1,0 +1,111 @@
+"""evaluate — the stage 1 deliverable.
+
+Three tools, three different blind spots, which is why all three are required:
+  gffcompare  accuracy against a reference annotation (needs a reference)
+  compleasm   completeness / missed genes (no reference)      -> misses overprediction
+  OMArk       consistency, overprediction, contamination      -> catches it
+
+compleasm alone can improve while the annotation gets worse, because
+overprediction is the usual failure mode of evidence injection. OMArk is the
+guard against measuring the wrong thing for the rest of the project.
+"""
+
+rule gffcompare:
+    input:
+        pred = WORK / "{sample}" / "final.gff3",
+        ref  = WORK / "{sample}" / "reference.gff3",
+    output:
+        stats = WORK / "{sample}" / "eval" / "gffcompare.stats",
+    params:
+        prefix = lambda w, output: str(output.stats)[: -len(".stats")],
+    log:
+        WORK / "{sample}" / "logs" / "gffcompare.log",
+    conda:
+        "../envs/gffcompare.yaml"
+    shell:
+        "gffcompare -r {input.ref} -o {params.prefix} {input.pred} &> {log}"
+
+
+rule compleasm:
+    input:
+        pred  = WORK / "{sample}" / "final.gff3",
+        fasta = WORK / "{sample}" / "genome.fa",
+    output:
+        summary = WORK / "{sample}" / "eval" / "compleasm" / "summary.txt",
+    params:
+        lineage = lambda w: config["evaluate"]["compleasm_lineage"],
+    threads: 8
+    log:
+        WORK / "{sample}" / "logs" / "compleasm.log",
+    conda:
+        "../envs/compleasm.yaml"
+    script:
+        "../scripts/run_compleasm.py"
+
+
+rule omark:
+    input:
+        proteins = WORK / "{sample}" / "eval" / "proteins.fa",
+    output:
+        summary = WORK / "{sample}" / "eval" / "omark" / "summary.txt",
+    threads: 4
+    log:
+        WORK / "{sample}" / "logs" / "omark.log",
+    conda:
+        "../envs/omark.yaml"
+    script:
+        "../scripts/run_omark.py"
+
+
+rule extract_proteins:
+    input:
+        gff   = WORK / "{sample}" / "final.gff3",
+        fasta = WORK / "{sample}" / "genome.fa",
+    output:
+        proteins = WORK / "{sample}" / "eval" / "proteins.fa",
+    log:
+        WORK / "{sample}" / "logs" / "extract_proteins.log",
+    conda:
+        "../envs/gffread.yaml"
+    shell:
+        "gffread -y {output.proteins} -g {input.fasta} {input.gff} &> {log}"
+
+
+def _metric_inputs(wildcards):
+    out = []
+    for s in SAMPLES:
+        if config["evaluate"]["gffcompare"]:
+            out.append(WORK / s / "eval" / "gffcompare.stats")
+        if config["evaluate"]["compleasm"]:
+            out.append(WORK / s / "eval" / "compleasm" / "summary.txt")
+        if config["evaluate"]["omark"]:
+            out.append(WORK / s / "eval" / "omark" / "summary.txt")
+    return out
+
+
+rule summarize_metrics:
+    input:
+        _metric_inputs,
+    output:
+        tsv  = WORK / "report" / "metrics.tsv",
+        json = WORK / "report" / "metrics.json",
+    log:
+        WORK / "report" / "summarize.log",
+    script:
+        "../scripts/summarize_metrics.py"
+
+
+rule compare_baseline:
+    """Stage 1 gate. Diffs the reproduced numbers against the per-species
+    Tiberius figures published in the upstream model_cfg YAMLs."""
+    input:
+        metrics  = WORK / "report" / "metrics.tsv",
+        baseline = "benchmarks/tiberius_published_baseline.tsv",
+    output:
+        tsv = WORK / "report" / "baseline_comparison.tsv",
+    params:
+        tolerance = config["evaluate"]["baseline_tolerance_f1"],
+    log:
+        WORK / "report" / "compare_baseline.log",
+    script:
+        "../scripts/compare_baseline.py"

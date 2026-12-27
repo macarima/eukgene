@@ -1,0 +1,45 @@
+"""eukgene — eukaryotic gene prediction pipeline.
+
+Stage 1 scope: fork Tiberius, reproduce its published baseline, and pin the
+evaluation harness (gffcompare + compleasm + OMArk) before anything is built on
+top of it.
+
+Design constraints this file deliberately honours:
+  * {sample} is the only wildcard. Clade and evidence availability come from
+    config and input functions, never from the wildcard space.
+  * Rules map 1:1 onto the modules in the design doc.
+  * Snakemake owns all run state; the GUI reads it and never manages it.
+"""
+
+from pathlib import Path
+
+configfile: "config/config.yaml"
+
+include: "rules/common.smk"
+include: "rules/download.smk"
+include: "rules/clade_router.smk"
+include: "rules/mask.smk"
+include: "rules/rna_align.smk"
+include: "rules/rna_assemble.smk"
+include: "rules/prot_align.smk"
+include: "rules/predict.smk"
+include: "rules/combine.smk"
+include: "rules/evaluate.smk"
+
+
+rule all:
+    input:
+        WORK / "report" / "metrics.tsv",
+        WORK / "report" / "baseline_comparison.tsv",
+
+
+rule annotate:
+    """Annotation only, no evaluation — what the GUI actually runs."""
+    input:
+        expand(str(WORK / "{sample}" / "final.gff3"), sample=SAMPLES),
+
+
+rule baseline:
+    """Stage 1 gate: reproduce the published Tiberius numbers."""
+    input:
+        WORK / "report" / "baseline_comparison.tsv",

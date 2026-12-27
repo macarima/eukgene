@@ -1,0 +1,16 @@
+# Machine class: high-end laptop. 8 cores / 16 GB, no usable GPU.
+# This is the FLOOR of the supported range and must always work.
+#
+# Memory binds before cores here: Tiberius inference alone assumes ~8 GB, so the
+# concurrency ceiling is min(cores, usable_mem / mem_per_job), not cores.
+cores: 8
+resources:
+  - mem_mb=14000
+  - gpu=0
+set-threads:
+  - rna_align=6        # minimap2 scales well
+  - rna_assemble=2     # StringTie2 does not
+  - predict=4
+  - mask=4
+rerun-incomplete: true
+printshellcmds: true

@@ -1,0 +1,15 @@
+# Stage 1 baseline set — the ten small published test genomes.
+# Every species here has per-species Tiberius and BRAKER3 numbers published in
+# the Tiberius model_cfg YAMLs, so the reproduction is an exact diff, not a guess.
+# All ten are CPU-feasible; none were used in Tiberius training.
+sample	species	clade	model_cfg	accession	genome_mb	note
+agaricus_bisporus	Agaricus bisporus	Fungi	fungi	GCF_000300555.1	30	in Helixer train/val
+cryphonectria_parasitica	Cryphonectria parasitica	Fungi	fungi	GCF_011745365.1	44	
+parastagonospora_nodorum	Parastagonospora nodorum	Fungi	fungi	GCF_000146915.1	37	in Helixer train/val
+puccinia_striiformis	Puccinia striiformis	Fungi	fungi	GCF_021901695.1	80	
+punctularia_strigosozonata	Punctularia strigosozonata	Fungi	fungi	GCF_000264995.1	34	in Helixer train/val
+tilletiopsis_washingtonensis	Tilletiopsis washingtonensis	Fungi	fungi	GCF_003144115.1	21	regression genome
+bathycoccus_prasinos	Bathycoccus prasinos	Chlorophyta	chlorophyta	GCF_002220235.1	15	
+edaphochlamys_debaryana	Edaphochlamys debaryana	Chlorophyta	chlorophyta	GCA_016858145.1	126	
+phaeodactylum_tricornutum	Phaeodactylum tricornutum	Bacillariophyta	diatoms	GCF_000150955.2	27	
+thalassiosira_pseudonana	Thalassiosira pseudonana	Bacillariophyta	diatoms	MANUAL	32	annotation from Filloramo et al., not NCBI

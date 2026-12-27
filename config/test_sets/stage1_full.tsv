@@ -1,0 +1,21 @@
+# Stage 1 extended set — the large published test genomes. Added once the
+# harness is proven on stage1_small. Insecta and Vertebrata are where the
+# gene-level gap to BRAKER3 is widest, so they are the ones tiers 1-3 must move.
+sample	species	clade	model_cfg	accession	genome_mb	note
+bombyx_mori	Bombyx mori	Insecta	insecta	GCF_030269925.1	460	in Helixer train/val
+cataglyphis_hispanica	Cataglyphis hispanica	Insecta	insecta	GCF_021464435.1	200	in ANNEVO training
+colias_croceus	Colias croceus	Insecta	insecta	GCF_905220415.1	330	
+danaus_plexippus	Danaus plexippus	Insecta	insecta	GCF_018135715.1	250	
+drosophila_melanogaster	Drosophila melanogaster	Insecta	insecta	GCF_000001215.4	144	in Helixer train/val
+leptidea_sinapis	Leptidea sinapis	Insecta	insecta	GCF_905404315.1	650	
+nymphalis_io	Nymphalis io	Insecta	insecta	GCF_905147045.1	400	
+osmia_bicornis	Osmia bicornis	Insecta	insecta	GCF_907164935.1	230	in Helixer train/val
+tribolium_castaneum	Tribolium castaneum	Insecta	insecta	GCF_031307605.1	165	
+vanessa_cardui	Vanessa cardui	Insecta	insecta	GCF_905220365.1	425	
+zerene_cesonia	Zerene cesonia	Insecta	insecta	GCF_012273895.1	250	in Helixer train/val
+archocentrus_centrarchus	Archocentrus centrarchus	Vertebrata	vertebrates	GCF_007364275.1	860	in Helixer train/val
+betta_splendens	Betta splendens	Vertebrata	vertebrates	GCF_900634795.4	440	in Helixer train/val
+gallus_gallus	Gallus gallus	Vertebrata	vertebrates	GCF_016700215.2	1050	in Helixer train/val
+pristiophorus_japonicus	Pristiophorus japonicus	Vertebrata	vertebrates	GCF_044704955.1	3800	slowest in benchmark (3:12)
+takifugu_rubripes	Takifugu rubripes	Vertebrata	vertebrates	GCF_901000725.2	385	in Helixer train/val
+zootoca_vivipara	Zootoca vivipara	Vertebrata	vertebrates	GCF_963506605.1	1500	

@@ -1,0 +1,12 @@
+results/
+.snakemake/
+__pycache__/
+*.pyc
+.pytest_cache/
+resources/genomes/
+resources/models/
+*.fa
+*.fasta
+*.fna
+*.bam
+*.bam.bai

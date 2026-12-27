@@ -1,0 +1,12 @@
+# Machine class: desktop without a usable GPU. 16 cores / 32 GB.
+cores: 16
+resources:
+  - mem_mb=28000
+  - gpu=0
+set-threads:
+  - rna_align=12
+  - rna_assemble=4
+  - predict=8
+  - mask=8
+rerun-incomplete: true
+printshellcmds: true

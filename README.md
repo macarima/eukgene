@@ -1,0 +1,72 @@
+# eukgene
+
+Eukaryotic gene prediction with a GUI, a clean license, and accuracy that does
+not fall behind the existing tools.
+
+> **Working name.** `eukgene` is a placeholder; the product name is not decided.
+
+The point of this project is not a more accurate pipeline. It is a tool that a
+biologist who does not use a terminal can install and run on Windows and macOS.
+BRAKER2 given RNA-seq already approaches BRAKER3's published numbers, so
+accuracy is not the pitch — installability and licensing are, with accuracy held
+to "no worse than what exists".
+
+Backbone: a fork of [Tiberius 2.0](https://github.com/Gaius-Augustus/Tiberius)
+(MIT) wrapped in Snakemake. BRAKER3 is not reimplemented.
+
+## Status
+
+Stage 1 of 7: reproducing the Tiberius baseline and pinning the evaluation
+harness. Nothing here is usable yet. See `docs/roadmap.md`.
+
+## Layout
+
+```
+config/            run configuration, resource profiles, benchmark test sets
+workflow/
+  Snakefile        rule graph; {sample} is the only wildcard
+  rules/           one rule file per module in the design doc
+  scripts/         rule implementations
+  envs/            per-rule conda environments
+benchmarks/        published Tiberius/BRAKER3 numbers to reproduce against
+resources/         upstream Tiberius model configs (vendored for provenance)
+docs/              evaluation, masking, platform gaps, roadmap
+tests/             parser tests; run without any bioinformatics tool installed
+```
+
+## Quick start (developers)
+
+```bash
+pytest tests/                                   # harness tests, no tools needed
+snakemake -n --profile config/profiles/laptop   # dry run
+snakemake baseline --profile config/profiles/laptop --use-conda
+```
+
+`snakemake baseline` is the stage 1 gate: it reproduces the published Tiberius
+numbers on the ten small test genomes and fails if any species falls more than
+two F1 points short. See `docs/evaluation.md`.
+
+## Design decisions worth knowing before reading the code
+
+* **Eukaryotes only.** Prokaryotes have no introns, so a splice model is
+  pointless and Prodigal already saturates that space.
+* **The app is inference-only on every platform.** Training lives in a separate
+  distribution so CUDA never enters the user's install path.
+* **Supported hardware runs from a high-end laptop to a gaming desktop.**
+  Clusters are out of scope. CPU-only is the floor and must always work; an
+  NVIDIA GPU is an optional accelerator that is detected and used when present.
+  AMD and Intel GPUs get no acceleration — see `docs/hardware.md` for why that
+  is stated rather than worked around.
+* **On macOS the route is importing a model trained elsewhere**, which is the
+  tier 2 portable model package, not a separate mechanism.
+* **Masking is off by default**, against the original design. See
+  `docs/masking.md` for why the evidence changed.
+* **Snakemake owns all run state.** The GUI reads it and never manages it.
+* **{sample} is the only wildcard.** Clade and evidence availability come from
+  config and input functions, so a run without RNA-seq yields a smaller graph.
+* **Logs and reports are always English**, whatever the UI language.
+
+## License
+
+MIT, matching Tiberius. Everything public; funding by sponsorship, with a Zenodo
+DOI, since citation works better than sponsorship for academic tools.

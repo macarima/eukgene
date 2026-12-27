@@ -1,0 +1,9 @@
+# Tiberius inference. pip-installed so the same env works on linux-64,
+# osx-arm64 and (via WSL2) Windows. ONNX Runtime is the CPU inference path.
+channels: [conda-forge, bioconda]
+dependencies:
+  - python=3.11
+  - pip
+  - pip:
+      - tiberius
+      - onnxruntime

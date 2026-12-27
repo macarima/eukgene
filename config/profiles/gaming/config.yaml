@@ -1,0 +1,20 @@
+# Machine class: gaming desktop. 16+ cores / 32-64 GB / one consumer NVIDIA GPU
+# with 8-24 GB VRAM. This is the TOP of the supported range; clusters are out of
+# scope, so there is no profile above this one.
+#
+# gpu=1 is a Snakemake resource, not a requirement: the GPU is an optional
+# accelerator. predict claims it when present, and the same rule falls back to
+# CPU on the profiles above. Nothing in the pipeline requires a GPU.
+cores: 16
+resources:
+  - mem_mb=56000
+  - gpu=1
+set-threads:
+  - rna_align=12
+  - rna_assemble=4
+  - predict=8          # host threads feeding the GPU, not GPU parallelism
+  - mask=8
+set-resources:
+  - predict:gpu=1
+rerun-incomplete: true
+printshellcmds: true

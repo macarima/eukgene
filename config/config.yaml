@@ -1,0 +1,72 @@
+# eukgene — pipeline configuration (stage 1: baseline + evaluation)
+#
+# Per the design doc, {sample} is the ONLY wildcard. Clade and evidence
+# availability are resolved through this config and input functions, so that a
+# run without RNA-seq simply produces a smaller rule graph.
+
+workdir: results
+
+# ---------------------------------------------------------------- model
+tiberius:
+  # Model config name as understood by `tiberius.py --model_cfg`.
+  # "auto" lets clade-router pick from the clade call.
+  model_cfg: auto
+  # NOTE: there is deliberately no `softmasking` key here. Whether the model
+  # expects softmasking is a property of the model config itself, read from
+  # resources/tiberius_model_cfg/, and it is reconciled against `mask.enabled`
+  # in one place (common.smk). A second copy here could disagree with both.
+  # Inference chunk length; null means use the model config's default_seq_len.
+  seq_len: null
+  # Scatter inference over sequences so CPU runs use more than one core.
+  scatter_by: sequence
+
+# ---------------------------------------------------------------- hardware
+#
+# Supported range: high-end laptop (the floor) up to a gaming desktop (the top).
+# Clusters are out of scope. CPU-only must always work; a GPU is an optional
+# accelerator that is detected and used when present, never a requirement.
+#
+# See docs/hardware.md.
+hardware:
+  # auto detects an NVIDIA GPU and uses it if the runtime can; false forces CPU.
+  # There is no "require GPU" setting on purpose.
+  gpu: auto
+  # ONNX Runtime execution provider preference, tried in order, CPU last.
+  # CUDAExecutionProvider implements LSTM/GRU/RNN, so the recurrent backbone
+  # stays on the GPU instead of splitting the graph. DirectML is deliberately
+  # NOT in this list — see docs/hardware.md.
+  providers:
+    - CUDAExecutionProvider
+    - CPUExecutionProvider
+  # int8 quantisation is the main CPU lever. Off until measured against the
+  # baseline, because it can move accuracy and stage 1 is about pinning accuracy.
+  quantize_int8: false
+
+# ---------------------------------------------------------------- masking
+#
+# Default OFF, Red still bundled so the user can switch it on. See
+# docs/masking.md for why, and for the coupling below.
+#
+# IMPORTANT: `enabled` and `tiberius.model_cfg` are coupled. Turning masking on
+# also switches to the softmasking variant of the model, because feeding an
+# unmasked genome to a softmasked model degrades accuracy. The reconciliation
+# happens in workflow/rules/common.smk; you do not set it twice here.
+mask:
+  enabled: false          # default OFF — most clade models are trained unmasked
+  engine: red             # red | external | none. Red stays bundled.
+  external_fasta: null    # pre-masked FASTA, bypasses the masking engine
+  fail_open: true         # masking failure warns and continues, never aborts
+
+# ---------------------------------------------------------------- evaluation
+evaluate:
+  gffcompare: true
+  compleasm: true
+  omark: true
+  compleasm_lineage: auto   # auto resolves from the clade call
+  # Stage 1 gate: reproduced Tiberius F1 must land within this many points of
+  # the published per-species numbers in benchmarks/.
+  baseline_tolerance_f1: 2.0
+
+# ---------------------------------------------------------------- samples
+# Filled from a test-set TSV; see config/test_sets/.
+test_set: config/test_sets/stage1_small.tsv
