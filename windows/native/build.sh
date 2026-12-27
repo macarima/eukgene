@@ -83,13 +83,18 @@ build_samtools() {
 # gclib, used by StringTie, gffcompare and gffread, assumes 64-bit `long` in
 # three places: bit-vector words, allocation sizes (a request over 4 GB would be
 # truncated) and FASTA index offsets (wrong beyond 2 GB).
-widen_gclib() {
+patch_gclib() {
   git -C "$(dirname "$1")" checkout -q -- .
   (cd "$1"
   sed -i -E 's/\bunsigned long\b/uint64_t/g; s/\b1L\b/uint64_t(1)/g; s/~0UL\b/~uint64_t(0)/g' GBitVec.h
   sed -i -E '/^inline bool G(M|C|Re)alloc/s/unsigned long/size_t/' GBase.h
   # With no fseeko macro it falls back to fseek, whose offset is 32 bits here.
   sed -i -E 's/^(\s*)#define fseeko fseek$/\1#define fseeko _fseeki64/; s/^(\s*)#define ftello ftell$/\1#define ftello _ftelli64/' GBase.h
+  # Every error would open a message box and wait for a click, forever in a
+  # background run. The message still goes to stderr.
+  sed -i -E '/^ *(OutputDebugString|MessageBox)\(/d' GBase.cpp
+  # Look for "/" everywhere: half the code does already, and Windows accepts it.
+  sed -i "s/^  #define CHPATHSEP .*/  #define CHPATHSEP '\/'/" GBase.h
   sed -i -E 's/\blong offset\b/int64_t offset/; s/\(long\)reclist/(long long)reclist/; s/%ld/%lld/g' GFastaIndex.cpp)
 }
 
@@ -101,7 +106,9 @@ GCLIB_FLAGS="-O3 -w $DEF -mno-ms-bitfields"
 build_stringtie() {
   $P-ar rcs "$O/libregex.a" "$O/regex.o"
   # Uses the same htslib as samtools rather than the copy in StringTie's tree.
-  fetch htslib; build_hts "$S/htslib"; fetch stringtie; widen_gclib "$S/stringtie/gclib"; cd "$S/stringtie"
+  fetch htslib; build_hts "$S/htslib"; fetch stringtie; patch_gclib "$S/stringtie/gclib"; cd "$S/stringtie"
+  # The temporary file is named after the time, and ":" is not allowed in names.
+  sed -i 's/%02d_%02d_%02d:%02d:%02d/%02d_%02d_%02d-%02d-%02d/' stringtie.cpp
   # CXXFLAGS goes through the environment: these Makefiles append to it, which a
   # command-line assignment would prevent.
   CXXFLAGS="$GCLIB_FLAGS" make -s $J CXX=$CXX LINKER=$CXX HTSLIB="$S/htslib" LIBBZ2= LIBLZMA= LIBDEFLATE= \
@@ -110,7 +117,7 @@ build_stringtie() {
 }
 
 build_gclib_tool() {
-  fetch gclib; widen_gclib "$S/gclib/."; fetch "$1"; cd "$S/$1"
+  fetch gclib; patch_gclib "$S/gclib/."; fetch "$1"; cd "$S/$1"
   CXXFLAGS="$GCLIB_FLAGS" make -s $J CXX=$CXX LINKER=$CXX GCLIB="$S/gclib" LDFLAGS="$SHIM $LD" release
   cp "$1.exe" "$B/" 2>/dev/null || cp "$1" "$B/$1.exe"
 }

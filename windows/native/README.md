@@ -26,12 +26,14 @@ regression set.
 | `qsort` is not stable, so ties sort differently | `qsort.c` |
 | No POSIX `regex.h`, which htslib needs | `regex.cpp` |
 
-`build.sh` patches two code bases after fetching them:
+`build.sh` patches three code bases after fetching them:
 
 * **gclib** (StringTie, gffcompare, gffread). Its bit-fields need
   `-mno-ms-bitfields`. Without it everything compiles and runs, but transcripts
   sort wrongly and `stringtie -G` reports *different transcripts*. It also assumes
-  a 64-bit `long`, which breaks genomes over 2 GB.
+  a 64-bit `long`, which breaks genomes over 2 GB, and opens a message box on
+  every error, which hangs a background run.
+* **StringTie** puts `:` in the name of its temporary file.
 * **Red**. 64-bit k-mers, and a file check that fails on folders.
 
 Because failures like the first are silent, do not ship a tool, a new version of

@@ -61,4 +61,11 @@ cmp pep.fa "한글 폴더/단백질.fa"
 run samtools view -c "한글 폴더/aln.bam" chr2:100000-300000 | cmp - region.txt
 run stringtie -L "한글 폴더/aln.bam" | grep -v '^#' | cmp - st.gtf
 run minimap2 -ax splice -t 4 "한글 폴더/genome.fa" reads.fq 2>/dev/null | grep -v '^@PG' | cmp - aln.sam
+run stringtie -L -o "한글 폴더/st.gtf" "한글 폴더/aln.bam"
+grep -v '^#' "한글 폴더/st.gtf" | cmp - st.gtf
+sed -i '/^#/d' "한글 폴더/st.gtf"
+
+echo "an error ends the program instead of waiting for a click"
+code=0; run stringtie -L no-such-file.bam > /dev/null 2>&1 < /dev/null || code=$?
+[ "$code" -ne 0 ]
 echo "done"

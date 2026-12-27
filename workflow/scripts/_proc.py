@@ -16,7 +16,11 @@ def _resolve(cmd):
     exe = shutil.which(str(cmd[0]))
     if exe is None:
         raise SystemExit(f"{cmd[0]} was not found. PATH: {os.environ.get('PATH', '')}")
-    return [exe, *map(str, cmd[1:])]
+    args = [str(a) for a in cmd[1:]]
+    if os.name == "nt":
+        # StringTie and gffcompare split paths at "/" only. Windows accepts it too.
+        args = [a.replace("\\", "/") for a in args]
+    return [exe, *args]
 
 
 def _fail(cmd, code, log):

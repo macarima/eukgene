@@ -10,6 +10,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -q && sudo apt-get install -yq g++-mingw-w64-x86-64-posix libz-mingw-w64-dev zlib1g-dev autoconf
@@ -31,6 +32,7 @@ jobs:
   check:
     needs: build
     runs-on: windows-2025
+    timeout-minutes: 15
     defaults: {run: {shell: bash}}
     steps:
       - run: git config --global core.autocrlf false
@@ -46,6 +48,7 @@ jobs:
   workflow:
     needs: build
     runs-on: windows-2025
+    timeout-minutes: 15
     env: {PYTHONUTF8: "1"}
     steps:
       - uses: actions/checkout@v4

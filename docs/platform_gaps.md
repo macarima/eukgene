@@ -59,10 +59,13 @@ wrong:
 |---|---|
 | minimap2, miniprot, samtools, StringTie, gffcompare, gffread, Red | yes, `windows/native/` |
 | Workflow rules | no rule uses a shell; see `workflow/scripts/_proc.py` |
-| Tiberius on the CPU | `tensorflow` publishes `win_amd64` wheels. Install plain `tensorflow`: the `[and-cuda]` extra that `hidten[tensorflow]` pulls in has no Windows packages |
+| Tiberius on the CPU | yes, unmodified. On 2.28 Mb of *Tilletiopsis* all 761 genes and 3,999 CDS features matched an earlier WSL2 run of the whole genome (2026-12-28, Windows 11). Install plain `tensorflow`: the `[and-cuda]` extra that `hidten[tensorflow]` pulls in has no Windows packages |
 | Tiberius on an NVIDIA GPU | no. TensorFlow dropped native Windows GPU support after 2.10 |
 | compleasm, OMArk | evaluation only, not part of the user's app |
 | `datasets` (NCBI) | benchmark downloads only |
 
 Set `PYTHONUTF8=1` when starting Snakemake. Python otherwise reads our UTF-8
 files in the system code page, which is not UTF-8 on Korean Windows.
+
+Never use `shell:` in a rule. On Windows, Snakemake hands it to `cmd`, which was
+seen running only the first line of a multi-line command and reporting success.
