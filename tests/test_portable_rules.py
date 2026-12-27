@@ -4,6 +4,7 @@ The end-to-end test really runs the evidence rules through Snakemake. It needs
 the tools on PATH and skips without them; CI runs it on Windows with our own
 builds (.github/workflows/windows-tools.yml).
 """
+import gzip
 import json
 import os
 import re
@@ -127,3 +128,14 @@ def test_evidence_rules_end_to_end(tmp_path):
     count = subprocess.run(["samtools", "view", "-c", "-f", "2", str(rna / "aligned.bam")],
                            capture_output=True, text=True, check=True)
     assert int(count.stdout) > 30000, count.stdout
+
+    # Two single-end runs of different size: every read must arrive.
+    (data / "short run.fq").write_bytes(b"".join(gzip.open(data / "R2.fq.gz").readlines()[:20000]))
+    table.write_text(table.read_text(encoding="utf-8").replace("R2.fq.gz", "short run.fq"), encoding="utf-8")
+    single = data / "single"
+    snakemake(table, single, [single / "short" / "rna" / "aligned.bam"], "rna={read_type: short, paired: false}")
+    kept = sum(json.loads(f.read_text(encoding="utf-8"))["summary"]["after_filtering"]["total_reads"]
+               for f in (single / "short" / "rna").glob("fastp.*.json"))
+    count = subprocess.run(["samtools", "view", "-c", "-F", "2304", str(single / "short" / "rna" / "aligned.bam")],
+                           capture_output=True, text=True, check=True)
+    assert int(count.stdout) == kept > 20000
