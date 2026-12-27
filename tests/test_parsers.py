@@ -513,3 +513,30 @@ def test_abutting_exons_yield_no_intron(tmp_path):
         'chr1\tStringTie\texon\t201\t300\t.\t+\t.\ttranscript_id "t1";\n'
     )
     assert mod.introns_from_gtf(gtf) == {}
+
+
+def test_minimap2_preset_and_stringtie_flag_agree_on_read_type():
+    """One setting drives both; they were allowed to disagree before.
+
+    The module previously used `-ax splice` for every read type, so short-read
+    users silently got a long-read aligner. A preset that does not match the
+    reads produces a worse alignment, not an error.
+    """
+    from pathlib import Path as P
+    root = P(__file__).resolve().parents[1]
+
+    common = (root / "workflow" / "rules" / "common.smk").read_text()
+    assert '"long": "splice"' in common and '"short": "splice:sr"' in common
+
+    align = (root / "workflow" / "rules" / "rna_align.smk").read_text()
+    assert "-ax {params.preset}" in align, "the preset must not be hardcoded"
+    assert "-ax splice -I" not in align
+
+    # and the env must pin minimap2, since splice:sr is not in older builds
+    env = (root / "workflow" / "envs" / "minimap2.yaml").read_text()
+    assert "minimap2=" in env
+
+    # StringTie's half of the coupling
+    mod = _rna()
+    assert mod.resolve_long_reads({"rna": {"read_type": "short"}}) is False
+    assert "-L" not in mod.build_command("a.bam", "o.gtf", 1, False)

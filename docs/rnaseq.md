@@ -12,32 +12,38 @@ is the hardest kind of defect to notice in a pipeline whose output is judged
 by metrics that move for many reasons. `rna.read_type` therefore sets it in
 one place, and `rna_assemble` logs which mode it used.
 
-## Open question: short Illumina RNA-seq
+## Short Illumina RNA-seq: supported by the tools, unmeasured by us
 
-The default assumes long reads, and that assumption has not been tested
-against the most common case.
+`minimap2` has a short-read spliced preset, `splice:sr`. Confirmed twice: in
+`options.c`, where it sets `MM_F_SR_RNA` along with fragment and weak-pairing
+mode and retunes the scoring (noncan 5, b 4, q 6, min_chain_score 25); and in
+the installed 2.31-r1302's own help, "spliced alignment for short RNA-seq
+reads".
 
-HISAT2 was dropped from the dependency set for installability — it was one
-more Linux-only tool in a stack we have to ship to non-technical users — and
-`minimap2 -x splice` was chosen to cover both paths. That decision was made on
-packaging grounds. It was not made after comparing spliced-alignment accuracy
-on short reads, and minimap2's own documentation does not present `splice` as
-a short-read mode.
+So an earlier note in rna_align claiming one preset covered both read lengths
+was wrong, and short-read users were being handed a long-read aligner with no
+sign of it. `rna.read_type` now selects:
 
-So for a user with Illumina RNA-seq, the honest position is: setting
-`rna.read_type: short` drops StringTie's `-L`, but the alignment upstream is
-still being produced by a long-read preset, and we do not know what that costs.
-Two things would settle it, in order of cost:
+| read_type | minimap2   | StringTie |
+|-----------|------------|-----------|
+| long      | `-ax splice`    | `-L`      |
+| short     | `-ax splice:sr` | no `-L`   |
 
-1. Run the tier 1 combination on one species with short-read RNA-seq, scoring
-   against the reference, and compare gene F1 with and without the RNA-seq
-   path. If the evidence path does not help, the preset is the first suspect.
-2. If it does cost accuracy, the options are a short-read spliced aligner back
-   in the dependency set, or `minimap2 -ax sr` with the knowledge that it is
-   not splice-aware and so contributes no junctions at all.
+Both halves move together, because a mismatch produces a worse alignment
+rather than an error. minimap2 is pinned: `splice:sr` is absent from older
+builds, where an unpinned short-read run would fail at argument parsing or
+fall back to something not splice-aware at all.
 
-Until one of those is done, do not claim short-read RNA-seq support. The
-plumbing runs; its accuracy on short reads is unmeasured.
+What remains open is accuracy, not capability. Neither preset has been run
+through our own harness, so the honest statement is that the tools support
+short reads and we have not measured what ours delivers. The measurement that
+settles it: run the tier 1 combination on one species with short-read RNA-seq,
+score against the reference, and compare gene F1 with and without the evidence
+path. Until then, say "supported, unmeasured" rather than "supported".
+
+HISAT2 was dropped for installability -- one less Linux-only tool in a stack
+aimed at non-technical users -- and that reasoning stands on its own. It was
+simply paired with a preset claim that did not.
 
 ## Why introns rather than transcripts
 

@@ -736,6 +736,28 @@ def mem_mb(rule):
 PEAK_RULES = ["rna_align", "predict_chunk"]
 
 
+RNA_PRESETS = {"long": "splice", "short": "splice:sr"}
+
+
+def rna_read_type():
+    """long | short. Decides the minimap2 preset AND StringTie's -L together."""
+    value = str(config.get("rna", {}).get("read_type", "long")).lower()
+    if value not in RNA_PRESETS:
+        raise WorkflowError(
+            f"rna.read_type is {value!r}; expected one of {sorted(RNA_PRESETS)}."
+        )
+    return value
+
+
+def rna_preset():
+    """minimap2 -ax preset for the configured read type.
+
+    `splice` is the long-read spliced preset; `splice:sr` is the short-read one
+    and is not present in older minimap2 builds, which is why the env pins it.
+    """
+    return RNA_PRESETS[rna_read_type()]
+
+
 def preflight_memory():
     """Refuse, up front, a run whose peak will not fit the declared budget.
 
