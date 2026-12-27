@@ -10,6 +10,35 @@ and no cluster executor configuration.
 | `desktop.yaml` | desktop, no usable GPU | 16 / 32 GB | none |
 | `gaming.yaml` | gaming desktop | 16+ / 32-64 GB | 1x consumer NVIDIA, 8-24 GB VRAM |
 
+## Memory tiers (2026-12-28, macarima)
+
+| RAM | Target |
+|---|---|
+| 16 GB | floor. Genomes under 100 Mb (fungi, algae) |
+| 64 GB | genomes over 100 Mb |
+| under 16 GB | not supported. **Warn, do not refuse** |
+
+Under 16 GB is declined rather than accommodated for a measured reason: such a
+machine admits only `batch_size=1`, and batch 1 is the one setting measured as
+unusable rather than merely slow -- 98 minutes without finishing a stage that
+batch 2 finishes in 10:40. "It runs, but takes overnight" is a bad experience
+sold as support. The warning is still only a warning, because the figures are
+estimates and a small genome may well finish.
+
+**The 64 GB row is an assumption about who our users are, not a measurement.**
+The reasoning is macarima's: researchers working on genomes over 100 Mb have
+64 GB or more anyway. Native batch-4 runs of chicken chr10 and chr1 are in
+progress and will replace this row with measured numbers.
+
+**Size is the wrong axis; longest sequence is the right one.** Peak memory is
+set by the longest sequence held at once, not by assembly size. Our chunker
+caps a group at 20 Mb, but a single sequence longer than the cap cannot be
+split, so the cap stops binding and that one chromosome sets the peak. Measured
+under WSL at batch 16: a 20 Mb chicken chromosome took about 20 GiB, the 196 Mb
+one over 45 GiB. Hence a 90 Mb genome of 30 Mb chromosomes is heavier than a
+120 Mb genome of short scaffolds, and a preflight check keyed on total size
+would clear exactly the cases that fail.
+
 CPU-only is the floor and must always work. A GPU is an **optional accelerator
 that is detected and used when present**, never a requirement. There is
 deliberately no "require GPU" setting.
