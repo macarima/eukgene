@@ -161,3 +161,56 @@ from noise, and ten can.
 
 Whatever comes back, `baseline_tolerance_f1` is not to be moved to accommodate
 it. Being *above* the published figure needs explaining, not tolerating.
+
+## Phaeodactylum tricornutum: an unresolved outlier
+
+Reproduces 9.8 exon-F1 points short of the published figure. Four hypotheses
+were tested and none closes the precision gap, so it is recorded here as
+unresolved rather than tolerated by widening the gate.
+
+What is ruled out:
+
+- **Wrong assembly.** It is GCF_000150955.2, the accession in upstream's own
+  `model_cfg/diatoms.yaml`.
+- **Our chunking.** The run was unchunked, at the default 100 Mb group limit.
+- **Window boundaries.** Exon sensitivity within 2 kb of a `seq_len` boundary is
+  47.4% against 48.3% away from one.
+- **Softmasking mismatch.** `diatoms` is `softmasking: False` and was run that way.
+
+| reference used | exon Sn/Pr | intron chain | locus |
+|---|---|---|---|
+| published | 58.7/70.0 | — | 57.7/62.7 |
+| as distributed | 51.9/56.5 | 41.7/48.4 | 60.0/57.1 |
+| partial transcripts excluded | 58.2/54.0 | 44.5/44.2 | 66.6/53.5 |
+| CDS length divisible by 3 only | 52.1/56.4 | 41.8/48.4 | 60.1/57.0 |
+
+Excluding partial transcripts brings **sensitivity** to 58.2 against a published
+58.7 — close enough to suspect that is what upstream scored, though nothing in
+their repository says so and they ship no scoring script. It moves **precision**
+the wrong way, because predictions at those loci become false positives.
+
+Where the errors are: of predicted exons overlapping a complete reference
+transcript, 66.8% have exact boundaries; overlapping a partial one, 9.8%. The
+bulk of the precision loss is not novel loci but exons inside real genes with
+different boundaries. This reference is 15.6% partial transcripts against
+Tilletiopsis's 6.0%, which is consistent with a reference-quality effect, but
+consistency is not a demonstration.
+
+**Precision remains unexplained.** The gate is unchanged: `baseline_tolerance_f1`
+stays where it is, and this species fails the exon gate until the cause is known.
+A gate that passes because the threshold moved measures nothing.
+
+## Single-CDS gene fraction (reference / predicted)
+
+Relevant because gffcompare matches single-exon transcripts more loosely:
+
+| species | reference | predicted |
+|---|---|---|
+| Bathycoccus prasinos | 85.3% | 81.9% |
+| Phaeodactylum tricornutum | 54.4% | 62.6% |
+| Tilletiopsis washingtonensis | 16.5% | 6.4% |
+
+Both discrepant species are single-CDS-rich, which is suggestive, but the
+direction differs: Bathycoccus scores above its published figure and
+Phaeodactylum below. One mechanism does not produce both, so this is not the
+explanation for either on its own.

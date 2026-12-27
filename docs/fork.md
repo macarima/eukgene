@@ -93,13 +93,30 @@ against `tiberius --help`.
 What that first run must confirm, in order of how much it would cost to get
 wrong:
 
-1. **That chunking does not change the answer.** Predict one genome whole and in
-   chunks, and diff. The partition is at sequence boundaries and nothing in
-   Tiberius's path is fitted genome-wide — the HMM's initial lengths are CLI
-   constants, not estimates from the input — so the two should agree exactly.
-   That argument is read off the upstream source, not measured. Until it is
-   measured, chunking is the first thing to suspect if the reproduction comes up
-   short in a way the version gap does not explain.
+1. ~~**That chunking does not change the answer.**~~ **MEASURED, and it does
+   not.** Two genomes, chunked against unchunked:
+
+   | | Tilletiopsis (5 Mb target) | Cryphonectria (20 Mb target) |
+   |---|---|---|
+   | chunks | 4 | 3 |
+   | feature lines, unchunked / merged | 76,840 / 76,840 | 85,574 / 85,574 |
+   | coordinates and gene structures | identical | identical |
+   | intron chain Sn/Pr, both ways | 72.5/71.4 | 47.9/49.3 |
+   | peak memory, per chunk vs whole | 11.6–12.7 vs 20.5 GiB | 16.4–18.9 vs 27.0 GiB |
+
+   The reasoning was right — the partition is at sequence boundaries and nothing
+   in Tiberius's path is fitted genome-wide, since the HMM's initial lengths are
+   CLI constants rather than estimates from the input — but it is no longer
+   resting on that reasoning. Chunking also costs wall time (5:53 vs 4:44, 9:56
+   vs 9:31) and buys roughly 40% off the peak.
+
+   Caveat on scope: the comparison used a plain sequential splitter, not
+   `split_genome.py`, and no sequence exceeded the target. Our own splitter's
+   largest-first packing still needs its own check, and so does the
+   longer-than-target case in item 2.
+
+   **It did surface a real bug, in the prefixing rather than the splitting.**
+   See "Upstream's --id_prefix is unusable for GFF3" below.
 2. **That one sequence longer than the group limit still fits in memory.** Our
    splitter never cuts inside a sequence, so a vertebrate chromosome becomes one
    oversized chunk. The measured series says Tiberius's `--group_size_limit`,
@@ -108,10 +125,10 @@ wrong:
    docs/hardware.md. Run one genome with a chromosome longer than the group
    limit before the vertebrate test set.
 
-3. **That the baseline was reproduced unchunked.** The published numbers come
-   from whole-genome runs. Run the gate that way first, so a shortfall cannot be
-   blamed on two things at once.
-3. **Argument surface.** `--model_cfg`, `--out`, `--seq_len`, `--batch_size`,
+3. **That the baseline was reproduced unchunked.** Confirmed from the run logs:
+   all nine genomes ran whole, at the default 100 Mb `group_size_limit`. A
+   shortfall cannot be blamed on our chunking, and now also does not need to be.
+4. **Argument surface.** `--model_cfg`, `--out`, `--seq_len`, `--batch_size`,
    `--group_size_limit`, `--id_prefix`, `--no_softmasking` were read from
    `tiberius/tiberius_args.py` at v2.1.0; the wrapper assembles them but has
    never had one accepted.
@@ -127,6 +144,41 @@ nobody relaxes them by guess:
   rule's `mem_mb` rather than left at its 100 Mb default.
 - `--batch_size` must be given explicitly with no GPU, because upstream derives
   it from detected GPU memory and there is nothing to derive it from.
+
+### Upstream's `--id_prefix` is unusable for GFF3
+
+`apply_id_prefix_gff3` in `tiberius/main.py` at the pinned commit matches
+
+```
+((?:^|;)(?:ID|Parent)=)([^;\n]+)
+```
+
+which requires the key at the start of a **line** or after a `;`. GFF3's
+attributes are the ninth tab-separated field, so the first attribute follows a
+tab and matches neither:
+
+```
+ID=g1               ->  ID=g1                      (unchanged)
+ID=g1.t1;Parent=g1  ->  ID=g1.t1;Parent=PFX_g1
+```
+
+Parent is prefixed, ID is not. Every gene-to-transcript link breaks and the
+chunk collision the flag exists to prevent is still there. Scoring a merged file
+in that state cost 15 points of exon precision (85.3 -> 72.0 on Tilletiopsis,
+64.3 -> 50.3 on Cryphonectria) because gffcompare counted each transcript twice.
+Intron chain was unaffected, which is why a partial check could have missed it.
+
+The GTF path (`apply_id_prefix`) is correct; only GFF3 is affected, and we emit
+GFF3.
+
+`predict_chunk` no longer passes the flag and applies the prefix itself, over
+column 9 alone and handling multi-parent `Parent=a,b`. Upstream is not patched —
+the fix belongs on our side, since we are the ones who need chunk-unique IDs.
+
+`predict_gather` already refused a merge with duplicate IDs, so this would have
+stopped a run rather than quietly miscoring one. Its message blamed
+`predict_chunk` for not passing the flag, when it passed it and upstream applied
+half of it; the message now says not to "fix" it by passing the flag.
 
 Two things the wrapper handles that a naive scatter-gather would not:
 

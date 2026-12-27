@@ -114,7 +114,7 @@ def resolve_entrypoint(tiberius_home=None, python=None):
 
 def build_command(
     genome, out_gff3, model_cfg, *, seq_len=None, batch_size=None,
-    softmasking=True, mem_mb=None, id_prefix=None, threads=None,
+    softmasking=True, mem_mb=None, threads=None,
     entrypoint=None,
 ):
     """Assemble the Tiberius invocation. Pure, so it can be tested.
@@ -146,13 +146,68 @@ def build_command(
     if limit:
         cmd += ["--group_size_limit", str(limit)]
 
-    # Gene IDs restart at 1 in every invocation, so chunks would collide on
-    # merge. A per-chunk prefix keeps them unique without renumbering anything
-    # afterwards, which would mean parsing and rewriting every record.
-    if id_prefix:
-        cmd += ["--id_prefix", str(id_prefix)]
+    # NOTE: --id_prefix is deliberately NOT passed. See apply_id_prefix() for
+    # why upstream's GFF3 implementation of it corrupts the file.
 
     return cmd
+
+
+# Matches "ID=" / "Parent=" as a whole attribute key: at the start of the
+# attributes column, or straight after a ";". Unlike upstream's, this is applied
+# to column 9 alone, so "the start" cannot be confused with the start of a line.
+_ID_ATTRS = ("ID", "Parent")
+
+
+def apply_id_prefix(gff3_path, prefix):
+    """Prefix every ID and Parent value in a GFF3, ourselves.
+
+    Upstream's --id_prefix cannot be used for GFF3 output. Its regex is
+
+        ((?:^|;)(?:ID|Parent)=)([^;\n]+)
+
+    which requires the key to sit at the start of a LINE or after a ";". In GFF3
+    the attributes column is the ninth TAB-separated field, so the first
+    attribute follows a tab and matches neither. The practical effect, verified
+    against the pinned commit:
+
+        ID=g1                 ->  ID=g1            (unchanged)
+        ID=g1.t1;Parent=g1    ->  ID=g1.t1;Parent=PFX_g1
+
+    Parent is prefixed and ID is not, so every gene-to-transcript link breaks and
+    IDs still collide between chunks. Scoring a merged file in that state cost
+    15 exon-precision points on one test genome (85.3 -> 72.0) because gffcompare
+    counted each transcript twice.
+
+    Our predict_gather does refuse a merge with duplicate IDs, so this would have
+    stopped a run rather than quietly miscoring it. That is the right outcome and
+    the wrong diagnosis: the message blamed predict_chunk for not passing the
+    flag, when it passed it and upstream applied half of it.
+
+    Upstream is not patched. The fix belongs on our side of the boundary because
+    we are the ones who need chunk-unique IDs.
+    """
+    path = Path(gff3_path)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with path.open(encoding="utf-8") as src, tmp.open("w", encoding="utf-8") as dst:
+        for line in src:
+            if not line.strip() or line.startswith("#"):
+                dst.write(line)
+                continue
+            fields = line.rstrip("\n").split("\t")
+            if len(fields) < 9:
+                dst.write(line)
+                continue
+            parts = []
+            for item in fields[8].split(";"):
+                key, sep, value = item.partition("=")
+                if sep and key.strip() in _ID_ATTRS and value:
+                    # Parent may name several parents: Parent=a,b. Each one is an
+                    # ID in its own right and each needs the prefix.
+                    value = ",".join(prefix + v for v in value.split(","))
+                parts.append(f"{key}{sep}{value}" if sep else item)
+            fields[8] = ";".join(parts)
+            dst.write("\t".join(fields) + "\n")
+    tmp.replace(path)
 
 
 def main(snakemake):
@@ -178,9 +233,9 @@ def main(snakemake):
         batch_size=batch_size,
         softmasking=snakemake.params.softmasking,
         mem_mb=snakemake.resources.get("mem_mb"),
-        id_prefix=f"{snakemake.wildcards.sample}_c{snakemake.wildcards.chunk}_",
         entrypoint=entrypoint,
     )
+    id_prefix = f"{snakemake.wildcards.sample}_c{snakemake.wildcards.chunk}_"
 
     env = dict(os.environ)
     if not use_gpu:
@@ -208,6 +263,10 @@ def main(snakemake):
     # missing output that is not an error.
     if not out_gff3.exists():
         out_gff3.write_text("##gff-version 3\n")
+
+    # Must come after the run: Tiberius rewrites the file in place when it
+    # applies its own post-processing, so prefixing earlier would be undone.
+    apply_id_prefix(out_gff3, id_prefix)
 
 
 if "snakemake" in globals():

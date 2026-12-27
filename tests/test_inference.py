@@ -143,12 +143,67 @@ def test_group_size_limit_tracks_the_memory_budget():
                 f"predicts {peak:.0f} MB")
 
 
-def test_each_chunk_gets_a_distinct_id_prefix():
+def test_we_do_not_pass_upstreams_id_prefix_for_gff3():
+    """Upstream's --id_prefix corrupts GFF3, so the flag must not be sent.
+
+    Its regex requires ID=/Parent= at the start of a line or after a ";", but
+    GFF3's attributes are the ninth tab-separated field, so the first attribute
+    matches neither. Parent gets prefixed, ID does not, every gene-to-transcript
+    link breaks, and the chunk collision it was meant to prevent remains.
+    """
+    pc = _load("predict_chunk.py")
+    cmd = pc.build_command("a.fa", "a.gff3", "fungi")
+    assert "--id_prefix" not in cmd
+
+
+def test_our_own_prefixer_keeps_parent_links_intact(tmp_path):
+    """The property upstream's version breaks: ID and Parent move together."""
+    pc = _load("predict_chunk.py")
+    gff3 = tmp_path / "chunk.gff3"
+    gff3.write_text(
+        "##gff-version 3\n"
+        "ctg1\tTiberius\tgene\t1\t900\t.\t+\t.\tID=g1\n"
+        "ctg1\tTiberius\tmRNA\t1\t900\t.\t+\t.\tID=g1.t1;Parent=g1\n"
+        "ctg1\tTiberius\tCDS\t1\t900\t.\t+\t0\tID=c1;Parent=g1.t1\n"
+    )
+    pc.apply_id_prefix(gff3, "s_c0000_")
+    lines = [l for l in gff3.read_text().splitlines() if not l.startswith("#")]
+    attrs = [l.split("\t")[8] for l in lines]
+
+    assert attrs[0] == "ID=s_c0000_g1"
+    assert attrs[1] == "ID=s_c0000_g1.t1;Parent=s_c0000_g1"
+    assert attrs[2] == "ID=s_c0000_c1;Parent=s_c0000_g1.t1"
+
+    # Every Parent must still name an ID that exists in the file. This is the
+    # exact invariant that cost 15 exon-precision points when it was violated.
+    ids = {a.split(";")[0].split("=")[1] for a in attrs}
+    for a in attrs:
+        for item in a.split(";"):
+            if item.startswith("Parent="):
+                for parent in item.split("=")[1].split(","):
+                    assert parent in ids
+
+
+def test_the_prefixer_handles_multiple_parents(tmp_path):
+    """Parent=a,b names two IDs; prefixing only the first silently orphans one."""
+    pc = _load("predict_chunk.py")
+    gff3 = tmp_path / "c.gff3"
+    gff3.write_text(
+        "ctg1\tTiberius\tCDS\t1\t9\t.\t+\t0\tID=c1;Parent=t1,t2\n")
+    pc.apply_id_prefix(gff3, "P_")
+    assert gff3.read_text().split("\t")[8].strip() == "ID=P_c1;Parent=P_t1,P_t2"
+
+
+def test_each_chunk_gets_a_distinct_id_prefix(tmp_path):
     """Gene IDs restart at 1 per invocation, so without this chunks collide."""
     pc = _load("predict_chunk.py")
-    a = pc.build_command("a.fa", "a.gff3", "fungi", id_prefix="s_c0000_")
-    b = pc.build_command("b.fa", "b.gff3", "fungi", id_prefix="s_c0001_")
-    assert a[a.index("--id_prefix") + 1] != b[b.index("--id_prefix") + 1]
+    out = []
+    for chunk in ("0000", "0001"):
+        g = tmp_path / f"{chunk}.gff3"
+        g.write_text("ctg\tT\tgene\t1\t9\t.\t+\t.\tID=g1\n")
+        pc.apply_id_prefix(g, f"s_c{chunk}_")
+        out.append(g.read_text().split("\t")[8].strip())
+    assert out[0] != out[1]
 
 
 # -------------------------------------------------------------- gathering

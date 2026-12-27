@@ -87,9 +87,12 @@ def main(snakemake):
         sample = list(duplicates.items())[:5]
         raise SystemExit(
             f"{len(duplicates)} duplicate feature ID(s) after merging, e.g. "
-            f"{sample}. Each chunk should carry a distinct --id_prefix; this "
-            f"means predict_chunk did not apply one. Parent/child links would "
-            f"be corrupted, so refusing to write.")
+            f"{sample}. Each chunk must carry a distinct ID prefix, applied by "
+            f"predict_chunk.apply_id_prefix(). Do NOT fix this by passing "
+            f"Tiberius's --id_prefix: for GFF3 output it prefixes Parent and "
+            f"not ID, which breaks every gene-to-transcript link while leaving "
+            f"the collision in place. Parent/child links would be corrupted, so "
+            f"refusing to write.")
 
     print(f"merged {len(expected)} chunk(s) into {features} feature line(s)",
           file=sys.stderr)
