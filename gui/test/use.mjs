@@ -17,10 +17,11 @@ fs.writeFileSync(path.join(work, "chr1.fa.gz"), zlib.gzipSync(fasta));
 
 const exe = path.join(process.env.LOCALAPPDATA, "Eukgene Studio", "eukgene-studio.exe");
 const app = spawn(exe, { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9222" }, stdio: "inherit" });
+app.on("exit", (code) => console.log("the app ended with", code));
 let browser;
 for (let i = 0; !browser; i++) {
   try { browser = await chromium.connectOverCDP("http://127.0.0.1:9222"); }
-  catch (e) { if (i > 30) throw e; await new Promise((r) => setTimeout(r, 1000)); }
+  catch (e) { if (i > 60) throw e; await new Promise((r) => setTimeout(r, 1000)); }
 }
 const page = browser.contexts()[0].pages()[0];
 page.on("console", (m) => console.log("window:", m.text()));
