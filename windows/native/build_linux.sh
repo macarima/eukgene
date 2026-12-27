@@ -20,7 +20,7 @@ make -s $J -C minimap2; make -s $J -C miniprot
  ./configure -q --disable-ref-cache --disable-bz2 --disable-lzma --disable-libcurl --without-libdeflate
  make -s $J lib-static)
 (cd samtools; autoheader; autoconf -Wno-syntax
- ./configure -q --without-curses --with-htslib=../htslib; make -s $J samtools)
+ ./configure -q --without-curses --with-htslib=../htslib; make -s $J samtools PACKAGE_VERSION=1.22)
 make -s $J -C stringtie HTSLIB="$L/htslib" LIBBZ2= LIBLZMA= LIBDEFLATE= release
 make -s $J -C gffcompare GCLIB="$L/gclib" release
 make -s $J -C gffread GCLIB="$L/gclib" release

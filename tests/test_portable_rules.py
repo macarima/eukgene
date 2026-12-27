@@ -92,6 +92,13 @@ TOOLS = ["snakemake", "minimap2", "samtools", "miniprot", "stringtie", "Red", "f
 
 
 @pytest.mark.skipif(any(shutil.which(t) is None for t in TOOLS), reason=f"needs {TOOLS}")
+def test_every_tool_reports_a_version():
+    import record_versions
+    for name, (argv, pattern) in record_versions.PROBES.items():
+        assert record_versions.probe_command(argv, pattern) != record_versions.UNKNOWN, name
+
+
+@pytest.mark.skipif(any(shutil.which(t) is None for t in TOOLS), reason=f"needs {TOOLS}")
 def test_evidence_rules_end_to_end(tmp_path):
     """Import, mask, align and assemble, from a folder with a space and Korean."""
     data = tmp_path / "한글 폴더"
