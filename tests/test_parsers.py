@@ -437,3 +437,79 @@ def test_compleasm_run_does_not_pass_a_mode_flag():
     # every flag that remains is one v0.2.10's run subparser accepts
     accepted = {"-a", "-o", "-l", "-L", "-t", "--odb"}
     assert {tok for tok in gen if tok.startswith("-")} <= accepted
+
+
+# --- rna_assemble ----------------------------------------------------------
+
+def _rna():
+    return _load_script("rna_assemble.py")
+
+
+def test_stringtie_long_read_flag_follows_the_configured_read_type():
+    """-L must agree with the aligner preset; a mismatch fails silently."""
+    mod = _rna()
+    long_cmd = mod.build_command("a.bam", "o.gtf", 4, True)
+    short_cmd = mod.build_command("a.bam", "o.gtf", 4, False)
+    assert "-L" in long_cmd
+    assert "-L" not in short_cmd
+    assert long_cmd[1] == "a.bam", "the BAM is positional in stringtie"
+    assert long_cmd[long_cmd.index("-o") + 1] == "o.gtf"
+
+    assert mod.resolve_long_reads({"rna": {"read_type": "long"}}) is True
+    assert mod.resolve_long_reads({"rna": {"read_type": "short"}}) is False
+    assert mod.resolve_long_reads({}) is True, "default agrees with -ax splice"
+    with pytest.raises(SystemExit):
+        mod.resolve_long_reads({"rna": {"read_type": "paired"}})
+
+
+def test_introns_are_derived_from_exon_gaps_with_gtf_coordinates(tmp_path):
+    """StringTie emits no intron features, so they come from the exon gaps.
+
+    Coordinates are 1-based inclusive so they can be compared with a GFF3
+    without an off-by-one.
+    """
+    mod = _rna()
+    gtf = tmp_path / "s.gtf"
+    gtf.write_text(
+        '# comment\n'
+        'chr1\tStringTie\ttranscript\t100\t900\t.\t+\t.\tgene_id "g1"; transcript_id "t1"; cov "12.5";\n'
+        'chr1\tStringTie\texon\t100\t200\t.\t+\t.\tgene_id "g1"; transcript_id "t1";\n'
+        'chr1\tStringTie\texon\t301\t500\t.\t+\t.\tgene_id "g1"; transcript_id "t1";\n'
+        'chr1\tStringTie\texon\t601\t900\t.\t+\t.\tgene_id "g1"; transcript_id "t1";\n'
+        # a second transcript sharing the first intron -> support of 2
+        'chr1\tStringTie\ttranscript\t100\t500\t.\t+\t.\tgene_id "g1"; transcript_id "t2"; cov "3.0";\n'
+        'chr1\tStringTie\texon\t100\t200\t.\t+\t.\tgene_id "g1"; transcript_id "t2";\n'
+        'chr1\tStringTie\texon\t301\t500\t.\t+\t.\tgene_id "g1"; transcript_id "t2";\n'
+        # single-exon transcript contributes nothing
+        'chr2\tStringTie\ttranscript\t10\t90\t.\t-\t.\tgene_id "g2"; transcript_id "t3"; cov "1.0";\n'
+        'chr2\tStringTie\texon\t10\t90\t.\t-\t.\tgene_id "g2"; transcript_id "t3";\n'
+    )
+    introns = mod.introns_from_gtf(gtf)
+
+    assert ("chr1", 201, 300, "+") in introns, "intron is the gap, inclusive"
+    assert ("chr1", 501, 600, "+") in introns
+    assert len(introns) == 2, "the single-exon transcript yields no intron"
+
+    shared = introns[("chr1", 201, 300, "+")]
+    assert shared[0] == 2, "two transcripts support the shared intron"
+    assert shared[1] == 12.5, "coverage is the max over supporting transcripts"
+
+    out = tmp_path / "introns.tsv"
+    n = mod.write_introns(introns, out)
+    assert n == 2
+    lines = out.read_text().strip().split("\n")
+    assert lines[0].split("\t") == ["seqname", "start", "end", "strand",
+                                    "n_transcripts", "max_coverage"]
+    assert lines[1].startswith("chr1\t201\t300\t+\t2\t")
+
+
+def test_abutting_exons_yield_no_intron(tmp_path):
+    """A zero-length gap is not an intron; off-by-one here would invent junctions."""
+    mod = _rna()
+    gtf = tmp_path / "s.gtf"
+    gtf.write_text(
+        'chr1\tStringTie\ttranscript\t100\t300\t.\t+\t.\ttranscript_id "t1"; cov "1";\n'
+        'chr1\tStringTie\texon\t100\t200\t.\t+\t.\ttranscript_id "t1";\n'
+        'chr1\tStringTie\texon\t201\t300\t.\t+\t.\ttranscript_id "t1";\n'
+    )
+    assert mod.introns_from_gtf(gtf) == {}
