@@ -52,6 +52,15 @@ predictors:
     # to override deliberately, and note it inflates memory: peak tracks
     # batch_size * seq_len.
     seq_len: null
+    # 16 is right for Linux and WSL, where a larger batch is faster (4:52 at 16
+    # against 8:35 at 4). On NATIVE WINDOWS the ordering reverses and this value
+    # is capped to 4 automatically -- measured, 419 s at 16 against 134 s at 4
+    # on the same chunk, with 2.9 of 32 threads busy instead of 12.0. The cap is
+    # applied in common.smk, not written here, because the right value depends
+    # on where the run happens and this file is shared by both. Predictions are
+    # byte-identical at every batch size on both platforms, so nothing about the
+    # RESULT depends on this number -- only speed and memory, which already vary
+    # by machine. A value set here is still honoured below the cap.
     batch_size: 16
     # Scatter inference over sequences so CPU runs use more than one core.
     scatter_by: sequence

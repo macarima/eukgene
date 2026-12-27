@@ -3,6 +3,7 @@ clade and evidence out of the wildcard space."""
 
 import csv
 import math
+import platform
 import sys
 
 # The memory model lives in one file, imported by both the workflow and the
@@ -17,6 +18,17 @@ SQRT_COEF_MB = _memmodel.SQRT_COEF_MB
 MEM_MARGIN_MB = _memmodel.MEM_MARGIN_MB
 MIN_GROUP_MB = _memmodel.MIN_GROUP_MB
 REFERENCE_SEQ_LEN = _memmodel.REFERENCE_SEQ_LEN
+
+
+def native_windows():
+    """True on native Windows, False under WSL.
+
+    WSL reports Linux, which is exactly the distinction that matters: the
+    batch-size behaviour differs between native Windows and WSL on the SAME
+    machine, so detecting "Windows the machine" would get it backwards for
+    half the runs on this hardware.
+    """
+    return platform.system() == "Windows"
 from pathlib import Path
 
 WORK = Path(config["workdir"])
@@ -650,6 +662,23 @@ def resolve_batch_size():
     configured = config["predictors"]["tiberius"].get("batch_size")
     if not configured:
         return None
+
+    # Platform ceiling first, before the budget search. On native Windows a
+    # batch above ~12 stops spreading over cores and gets THREE times slower
+    # while using three times the memory, so "the largest that fits" -- which
+    # is what the search below looks for -- is the wrong objective there.
+    # Measured; see _memmodel.MAX_BATCH_SIZE_NATIVE_WINDOWS. Results are
+    # identical at every batch size, so this costs nothing but speed.
+    ceiling = _memmodel.max_batch_size(native_windows())
+    if ceiling is not None and configured > ceiling:
+        _warn_once(
+            "batch-ceiling",
+            f"batch_size {configured} capped to {ceiling} on native Windows, "
+            f"where a larger batch is slower rather than faster (measured: "
+            f"419 s at 16 against 134 s at 4, on the same chunk). Predictions "
+            f"are unchanged. Under WSL on this same machine the configured "
+            f"value stands.")
+        configured = ceiling
 
     resources = workflow.resource_settings.resources
     if "mem_mb" not in resources:
