@@ -291,6 +291,18 @@ fn main() {
                 }));
             });
         })
+        .setup(|app| {
+            let window = tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?;
+            // WebView2 ignores its own variable because Tauri passes arguments too.
+            // The automatic test needs it to open the debugging port.
+            #[cfg(windows)]
+            let window = match std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
+                Ok(arguments) => window.additional_browser_args(&arguments),
+                Err(_) => window,
+            };
+            window.build()?;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             status, install, scan_genome, analyze, stop, chunks, open_analysis, show_folder
         ])
