@@ -1,0 +1,44 @@
+# Builds the external tools for native Windows and checks, on real Windows, that
+# they give exactly the output of Linux builds from the same sources.
+name: Windows tools
+on:
+  push:
+    paths: ["windows/native/**", ".github/workflows/windows-tools.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -yq g++-mingw-w64-x86-64-posix libz-mingw-w64-dev zlib1g-dev autoconf
+      - run: windows/native/build.sh
+      - run: windows/native/build_linux.sh
+      - name: Test data and Linux reference
+        run: |
+          cd windows/native
+          python3 make_testdata.py build/data
+          git clone -q --depth 1 -b test_data https://github.com/gpertea/stringtie build/st
+          mkdir build/stringtie_tests
+          tar xzf build/st/tests_v3.tar.gz -C build/stringtie_tests --strip-components=1
+          ./run_tools.sh build/linux/bin build/data build/stringtie_tests build/out_linux
+          tar czf check.tar.gz -C build data stringtie_tests out_linux
+      - uses: actions/upload-artifact@v4
+        with: {name: windows-tools, path: windows/native/build/bin}
+      - uses: actions/upload-artifact@v4
+        with: {name: check, path: windows/native/check.tar.gz, retention-days: 3}
+  check:
+    needs: build
+    runs-on: windows-2025
+    defaults: {run: {shell: bash}}
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: windows-tools, path: bin}
+      - uses: actions/download-artifact@v4
+        with: {name: check, path: .}
+      - run: tar xzf check.tar.gz
+      - run: windows/native/run_tools.sh bin data stringtie_tests out_windows
+      - run: diff -rq out_linux out_windows && echo "identical to Linux"
