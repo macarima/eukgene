@@ -758,9 +758,16 @@ def test_scripts_do_not_write_subprocess_output_to_a_teed_stream(tmp_path):
     from pathlib import Path as P
     scripts = P(__file__).resolve().parents[1] / "workflow" / "scripts"
 
-    offenders = [p.name for p in scripts.glob("*.py")
-                 if "sys.stderr.buffer" in p.read_text().replace(
-                     "# NOTE: not stdout=sys.stderr.buffer", "")]
+    def uses_it(text):
+        for line in text.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("#"):
+                continue            # a comment explaining why NOT to use it
+            if "sys.stderr.buffer" in stripped:
+                return True
+        return False
+
+    offenders = [p.name for p in scripts.glob("*.py") if uses_it(p.read_text())]
     assert not offenders, f"these would crash under tee_stderr: {offenders}"
 
     # and demonstrate why, rather than trusting the description
@@ -777,3 +784,86 @@ def test_scripts_do_not_write_subprocess_output_to_a_teed_stream(tmp_path):
     finally:
         restore()
     assert "hello" in (tmp_path / "r.log").read_text()
+
+
+# --- rna_trim --------------------------------------------------------------
+
+def _trim():
+    return _load_script("rna_trim.py")
+
+
+def test_paired_fastp_enables_adapter_detection():
+    """fastp disables adapter auto-detection for PE by default.
+
+    Paired adapters are otherwise trimmed by overlap analysis alone, which does
+    nothing for a pair where no overlap is found. Since removing adapters is
+    the entire purpose of this rule, -2/--detect_adapter_for_pe must be passed.
+    """
+    mod = _trim()
+    pe = mod.build_command(["a_1.fq", "a_2.fq"], ["t_1.fq.gz", "t_2.fq.gz"],
+                           "f.json", "f.html", 4, paired=True)
+    assert "--detect_adapter_for_pe" in pe
+    assert pe[pe.index("-I") + 1] == "a_2.fq"
+    assert pe[pe.index("-O") + 1] == "t_2.fq.gz"
+
+    se = mod.build_command(["a.fq"], ["t.fq.gz"], "f.json", "f.html", 4,
+                           paired=False)
+    assert "--detect_adapter_for_pe" not in se, "SE auto-detects already"
+    assert "-I" not in se and "-O" not in se
+
+    # reports are always produced; they are the only record of what was removed
+    for cmd in (pe, se):
+        assert cmd[cmd.index("-j") + 1] == "f.json"
+        assert cmd[cmd.index("-h") + 1] == "f.html"
+
+
+def test_pairing_is_not_guessed_when_it_is_stated():
+    """Two files can be two single-end runs; a wrong guess mis-pairs silently."""
+    mod = _trim()
+    two = ["a_1.fq", "a_2.fq"]
+    assert mod.resolve_paired(two, "short", "auto") is True
+    assert mod.resolve_paired(two, "short", "false") is False, "explicit wins"
+    assert mod.resolve_paired(["a.fq"], "short", "auto") is False
+    # long reads are never paired in this sense
+    assert mod.resolve_paired(two, "long", "auto") is False
+
+    with pytest.raises(SystemExit):
+        mod.resolve_paired(["a.fq"], "short", "true")   # says paired, one file
+    with pytest.raises(SystemExit):
+        mod.resolve_paired(two, "short", "maybe")
+
+
+def test_fastp_thread_count_is_capped():
+    """fastp ignores more than 16 worker threads; asking for 64 misleads a reader."""
+    mod = _trim()
+    cmd = mod.build_command(["a.fq"], ["t.fq.gz"], "f.json", "f.html", 64,
+                            paired=False)
+    assert int(cmd[cmd.index("-w") + 1]) <= 16
+
+
+def test_trimming_defaults_follow_read_type_not_a_flat_default():
+    """fastp is a short-read tool; applying it to long-read cDNA would harm it."""
+    from pathlib import Path as P
+    common = (P(__file__).resolve().parents[1] / "workflow" / "rules" / "common.smk").read_text()
+    body = common[common.index("def rna_trimming_enabled("):]
+    body = body[:body.index("\ndef ")]
+    assert 'rna_read_type() == "short"' in body, "auto must be read-type aware"
+
+
+def test_rna_trim_refuses_to_run_on_long_reads(tmp_path):
+    """Belt and braces: the rule should not be in the DAG, and the script
+    refuses anyway rather than quality-filtering Nanopore cDNA.
+    """
+    import types
+    mod = _trim()
+    fake = types.SimpleNamespace(
+        input=types.SimpleNamespace(reads=["a.fq"]),
+        output=types.SimpleNamespace(reads=[str(tmp_path / "t.fq.gz")],
+                                     json=str(tmp_path / "f.json"),
+                                     html=str(tmp_path / "f.html")),
+        threads=2,
+        config={"rna": {"read_type": "long"}},
+    )
+    with pytest.raises(SystemExit) as exc:
+        mod.main(fake)
+    assert "short reads" in str(exc.value)

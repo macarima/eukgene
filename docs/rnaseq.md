@@ -45,6 +45,81 @@ HISAT2 was dropped for installability -- one less Linux-only tool in a stack
 aimed at non-technical users -- and that reasoning stands on its own. It was
 simply paired with a preset claim that did not.
 
+## Adapter trimming
+
+There was no trimming step of any kind. The pipeline aligned whatever reads
+the user supplied, so adapter sequence went straight into minimap2. That does
+not fail loudly: adapter-bearing reads soft-clip or align somewhere plausible,
+and the cost appears as junctions that are not real and transcript ends that
+are wrong — which is precisely the evidence the tier 1 combiner then trusts.
+Raised by macarima, 2026-12-27.
+
+### Short reads: fastp, on by default
+
+`rna.trim` defaults to `auto`, which means on for short reads and off for long.
+It is read-type-aware rather than a flat default because fastp is a short-read
+tool: its quality and length filtering assumes fixed-length reads, and applying
+it to Nanopore or PacBio cDNA would do harm. The script refuses to run on long
+reads even if the rule somehow reaches the DAG.
+
+fastp's own report (`fastp.json`, `fastp.html`) is produced for every run and
+kept with the results. It is the only record of what was removed, and the log
+carries a one-line summary read from the JSON rather than recomputed.
+
+Two details that decide whether this actually removes adapters:
+
+**Paired-end auto-detection is off by default in fastp.** For paired data
+fastp trims adapters by per-read overlap analysis, and `--detect_adapter_for_pe`
+must be passed to enable detection as well. Overlap analysis is robust when the
+pair overlaps and does nothing at all when it does not — low quality, long
+inserts. Leaving the flag off would half-handle the most common case while
+appearing to trim, so the rule always passes it for paired input.
+
+**Pairing is not inferred from the file count.** Two files can equally be two
+single-end runs, and guessing wrong mis-pairs reads with no error anywhere.
+`rna.paired` is explicit; `auto` means exactly two short-read files, which is
+the overwhelming convention but is still a guess, so the run logs that it made
+one.
+
+### Long reads: not handled, and here is what it would take
+
+Nanopore cDNA needs preparation too, and fastp is the wrong tool for it. The
+relevant tool is **Pychopper** (epi2me-labs/pychopper), which per upstream
+"identifies, orients and trims full-length Nanopore cDNA reads" and rescues
+fused reads. Three things it does that matter to gene prediction:
+
+1. **Orientation.** cDNA reads come in both orientations. Our minimap2 preset
+   sets both `MM_F_SPLICE_FOR` and `MM_F_SPLICE_REV`, so alignment tolerates
+   this, but strand information is lost for downstream use — and StringTie
+   benefits from knowing strand.
+2. **Primer trimming.** SSP/VNP primer sequence at read ends behaves like
+   adapter: it is the long-read form of the same problem this section is about.
+3. **Fused reads.** Two cDNA molecules sequenced as one read produce a spliced
+   alignment spanning two genes, which is a false long-range junction — the
+   worst kind of evidence error for a combiner that weighs intron support.
+
+Direct RNA (not cDNA) does not need Pychopper's primer handling, so the right
+setting is not a single long-read switch but a distinction between cDNA and
+direct RNA. That is not implemented. Until it is, long-read input is passed
+through untrimmed, which is the status quo and is stated here rather than
+quietly treated as handled.
+
+Pychopper's pHMM backend needs `nhmmscan`, which is HMMER — note that the
+BUSCO Studio bundle ships `hmmsearch.exe` but not `nhmmscan`, so a native
+Windows build would need that binary added.
+
+### Still to measure
+
+Two comparisons, neither done:
+
+- `minimap2 -ax splice:sr` against **HISAT2** on the same short-read data,
+  scored through our own harness. HISAT2 was dropped for installability, not
+  after a comparison, and that choice should be revisited on evidence rather
+  than defended. If splice:sr is materially worse, installability is the wrong
+  thing to have optimised.
+- Trimming on versus off, on the same data. Everything above argues adapters
+  matter; none of it measures how much they matter here.
+
 ## Why introns rather than transcripts
 
 `rna_assemble` writes `introns.tsv` alongside the assembly, and the combiner

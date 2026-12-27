@@ -27,10 +27,92 @@ that does not fit the budget. A refusal up front is better than quietly degraded
 evidence.
 """
 
+def _raw_reads(wildcards):
+    return SAMPLE_TABLE[wildcards.sample]["rnaseq"].split(",")
+
+
+def _reads_for(sample):
+    row = SAMPLE_TABLE[sample].get("rnaseq")
+    return row.split(",") if row else []
+
+
+# Snakemake will not take a function for `output:`, and the number of trimmed
+# files depends on the layout, so paired and single end get a rule each. Each is
+# constrained to exactly the samples it serves -- the same approach io.smk uses
+# for genome.fa's two producers -- so no ambiguity can arise and the constraint
+# documents which samples are which.
+_PAIRED_SAMPLES = [
+    s for s in SAMPLES
+    if rna_trimming_enabled() and rna_is_paired(s, _reads_for(s))
+]
+_SINGLE_SAMPLES = [
+    s for s in SAMPLES
+    if rna_trimming_enabled() and _reads_for(s)
+    and not rna_is_paired(s, _reads_for(s))
+]
+
+
+def _trimmed_reads(wildcards):
+    """What rna_align aligns: trimmed reads when trimming is on.
+
+    Trimming defaults ON for short reads. There was no trimming step at all
+    before, so adapter sequence went straight into the aligner -- which does not
+    fail loudly, it just yields junctions that are not real and transcript ends
+    that are wrong, and the combiner then trusts them.
+    """
+    raw = _raw_reads(wildcards)
+    if not rna_trimming_enabled():
+        return raw
+    n = 2 if rna_is_paired(wildcards.sample, raw) else 1
+    return [WORK / wildcards.sample / "rna" / f"trimmed.{i + 1}.fq.gz"
+            for i in range(n)]
+
+
+rule rna_trim_pe:
+    input:
+        reads = _raw_reads,
+    output:
+        reads = [WORK / "{sample}" / "rna" / "trimmed.1.fq.gz",
+                 WORK / "{sample}" / "rna" / "trimmed.2.fq.gz"],
+        json  = WORK / "{sample}" / "rna" / "fastp.json",
+        html  = WORK / "{sample}" / "rna" / "fastp.html",
+    wildcard_constraints:
+        sample = "|".join(_PAIRED_SAMPLES) if _PAIRED_SAMPLES else "^$",
+    threads: 4
+    benchmark:
+        WORK / "{sample}" / "benchmark" / "rna_trim.tsv",
+    log:
+        WORK / "{sample}" / "logs" / "rna_trim.log",
+    conda:
+        "../envs/fastp.yaml"
+    script:
+        "../scripts/rna_trim.py"
+
+
+rule rna_trim_se:
+    input:
+        reads = _raw_reads,
+    output:
+        reads = [WORK / "{sample}" / "rna" / "trimmed.1.fq.gz"],
+        json  = WORK / "{sample}" / "rna" / "fastp.json",
+        html  = WORK / "{sample}" / "rna" / "fastp.html",
+    wildcard_constraints:
+        sample = "|".join(_SINGLE_SAMPLES) if _SINGLE_SAMPLES else "^$",
+    threads: 4
+    benchmark:
+        WORK / "{sample}" / "benchmark" / "rna_trim.tsv",
+    log:
+        WORK / "{sample}" / "logs" / "rna_trim.log",
+    conda:
+        "../envs/fastp.yaml"
+    script:
+        "../scripts/rna_trim.py"
+
+
 rule rna_align:
     input:
         fasta = genome,
-        reads = lambda w: SAMPLE_TABLE[w.sample]["rnaseq"].split(","),
+        reads = _trimmed_reads,
     output:
         bam = WORK / "{sample}" / "rna" / "aligned.bam",
     threads: 8
