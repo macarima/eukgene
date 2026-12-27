@@ -285,35 +285,89 @@ def _compleasm():
     return _load_script("run_compleasm.py")
 
 
-def test_compleasm_scores_the_assembly_not_our_prediction():
-    """The fact an earlier comment had backwards.
+def test_compleasm_has_both_modes_and_they_read_different_inputs():
+    """The fact an earlier version of this file got backwards.
 
-    compleasm's only sequence input is the genome. If someone later adds the
-    prediction to its command line believing it scores our annotation, the
-    numbers become a genome property presented as an annotation result.
+    v0.2.10 has a `protein` subcommand; `master` does not. Reading master, I
+    recorded that compleasm can only score the assembly and built the rule that
+    way. Both modes exist and they answer different questions, so each must
+    take its own input and neither may silently stand in for the other.
     """
     mod = _compleasm()
-    cmd = mod.build_command("genome.fa", "out", "fungi_odb10", "lib", 4)
-    assert "-a" in cmd
-    assert cmd[cmd.index("-a") + 1] == "genome.fa"
-    joined = " ".join(cmd)
-    assert ".gff3" not in joined and "protein" not in joined
 
-    doc = mod.__doc__.lower()
-    assert "assembly" in doc
-    # it must say plainly that the prediction is not read
-    assert "never reads our prediction" in doc or "does not read" in doc
+    prot = mod.build_command("proteins.fa", "out", "fungi_odb12", "lib", 4, "odb12", "protein")
+    assert prot[1] == "protein"
+    assert prot[prot.index("-p") + 1] == "proteins.fa"
+    assert "-a" not in prot, "protein mode takes no assembly"
+
+    gen = mod.build_command("genome.fa", "out", "fungi_odb12", "lib", 4, "odb12", "genome")
+    assert gen[1] == "run"
+    assert gen[gen.index("-a") + 1] == "genome.fa"
+    assert "-p" not in gen, "run mode cannot read a proteome"
+
+    with pytest.raises(SystemExit):
+        mod.build_command("x", "out", "fungi_odb12", "lib", 4, "odb12", "whatever")
 
 
-def test_compleasm_refuses_an_odb12_lineage_by_name():
-    """compleasm appends _odb10 to anything, so odb12 silently becomes junk."""
+def test_compleasm_modes_use_their_own_output_flag():
+    """`run` takes --output_dir and `protein` takes --outdir. Not interchangeable."""
     mod = _compleasm()
-    assert mod.normalise_lineage("fungi") == "fungi_odb10"
-    assert mod.normalise_lineage("fungi_odb10") == "fungi_odb10"
-    for bad in ("fungi_odb12", "fungi_odb12.2", "eukaryota_odb12.2"):
-        with pytest.raises(SystemExit) as exc:
-            mod.normalise_lineage(bad)
-        assert "odb10" in str(exc.value)
+    prot = mod.build_protein_command("p.fa", "out", "fungi_odb12", "lib", 1, "odb12")
+    gen = mod.build_genome_command("g.fa", "out", "fungi_odb12", "lib", 1, "odb12")
+    assert prot[prot.index("-o") + 1] == "out"
+    assert gen[gen.index("-o") + 1] == "out"
+
+
+def test_compleasm_both_modes_must_use_one_lineage_and_odb():
+    """Scoring the proteome against one dataset and the genome against another
+    would make the pair uncomparable, which is the whole point of running both.
+    The rules therefore read a single config pair; assert neither carries its own.
+    """
+    from pathlib import Path as P
+    smk = (P(__file__).resolve().parents[1] / "workflow" / "rules" / "evaluate.smk").read_text()
+    protein_rule = smk[smk.index("rule compleasm_protein:"):smk.index("rule compleasm_genome:")]
+    genome_rule = smk[smk.index("rule compleasm_genome:"):smk.index("rule omark:")]
+    for rule in (protein_rule, genome_rule):
+        assert 'config["evaluate"]["compleasm_lineage"]' in rule
+        assert "compleasm_odb" not in rule, "the odb version comes from config, once"
+    assert '"protein"' in protein_rule and '"genome"' in genome_rule
+
+
+def test_compleasm_refuses_a_lineage_name_that_contradicts_the_odb_version():
+    """v0.2.10 keeps only the text before the first underscore and appends --odb.
+
+    So `-l fungi_odb10 --odb odb12` scores against fungi_odb12 while the config
+    says odb10. That is a wrong answer with a confident label, which is worse
+    than an error, so it must not be reachable.
+    """
+    mod = _compleasm()
+    assert mod.resolve_lineage("fungi", "odb12") == "fungi_odb12"
+    assert mod.resolve_lineage("fungi", "odb10") == "fungi_odb10"
+    assert mod.resolve_lineage("fungi_odb10", "odb10") == "fungi_odb10"
+
+    with pytest.raises(SystemExit) as exc:
+        mod.resolve_lineage("fungi_odb10", "odb12")
+    assert "fungi_odb12" in str(exc.value)
+
+    with pytest.raises(SystemExit):
+        mod.resolve_lineage("fungi", "odb11")
+
+
+def test_compleasm_always_passes_odb_explicitly():
+    """Omitting --odb takes the tool's default rather than our configured one."""
+    mod = _compleasm()
+    cmd = mod.build_command("g.fa", "out", "fungi_odb10", "lib", 4, "odb10", "genome")
+    assert "--odb" in cmd
+    assert cmd[cmd.index("--odb") + 1] == "odb10"
+    # the clade must go in bare; compleasm rebuilds the suffix from --odb
+    assert cmd[cmd.index("-l") + 1] == "fungi"
+
+
+def test_compleasm_env_pins_the_version_the_wrapper_was_written_against():
+    """master and v0.2.10 behave differently enough that an unpinned env is a bug."""
+    from pathlib import Path as P
+    env = (P(__file__).resolve().parents[1] / "workflow" / "envs" / "compleasm.yaml").read_text()
+    assert "compleasm=0.2.10" in env, "compleasm must be pinned, see run_compleasm.py"
 
 
 def test_compleasm_detects_a_library_that_would_hit_the_dead_host(tmp_path):
@@ -329,15 +383,15 @@ def test_compleasm_detects_a_library_that_would_hit_the_dead_host(tmp_path):
     (lib / "file_versions.tsv").write_text("fungi_odb10\t2024-01-08\tabc\tEukaryota\tlineages\n")
     (lib / "file_versions.tsv.done").touch()
 
-    problems = mod.staged_lineage_problems(lib, lineage)
+    problems = mod.staged_lineage_problems(lib, lineage, "odb10")
     assert any(".done" in p for p in problems), problems
     assert any("busco-data.ezlab.org" in p for p in problems)
 
     (lib / f"{lineage}.done").touch()
-    assert mod.staged_lineage_problems(lib, lineage) == []
+    assert mod.staged_lineage_problems(lib, lineage, "odb10") == []
 
     (d / "refseq_db.faa.gz").unlink()
-    assert any("refseq_db.faa.gz" in p for p in mod.staged_lineage_problems(lib, lineage))
+    assert any("refseq_db" in p for p in mod.staged_lineage_problems(lib, lineage, "odb10"))
 
 
 def test_compleasm_summary_parser_keeps_every_category():
@@ -369,3 +423,267 @@ def test_compleasm_summary_parser_keeps_every_category():
     total = sum(got[k] for k in
                 ("single_copy", "duplicated", "fragmented", "interspaced", "missing"))
     assert abs(total - 100.0) < 0.05, f"categories must account for everything, got {total}"
+
+
+def test_compleasm_run_does_not_pass_a_mode_flag():
+    """v0.2.10's `run` has no -m/--mode; master's does.
+
+    argparse rejects the entire invocation before reading the genome, so this
+    is not a soft failure. Verified against --help on the installed build.
+    """
+    mod = _compleasm()
+    gen = mod.build_genome_command("g.fa", "out", "fungi_odb12", "lib", 4, "odb12")
+    assert "-m" not in gen and "--mode" not in gen
+    # every flag that remains is one v0.2.10's run subparser accepts
+    accepted = {"-a", "-o", "-l", "-L", "-t", "--odb"}
+    assert {tok for tok in gen if tok.startswith("-")} <= accepted
+
+
+# --- rna_assemble ----------------------------------------------------------
+
+def _rna():
+    return _load_script("rna_assemble.py")
+
+
+def test_stringtie_long_read_flag_follows_the_configured_read_type():
+    """-L must agree with the aligner preset; a mismatch fails silently."""
+    mod = _rna()
+    long_cmd = mod.build_command("a.bam", "o.gtf", 4, True)
+    short_cmd = mod.build_command("a.bam", "o.gtf", 4, False)
+    assert "-L" in long_cmd
+    assert "-L" not in short_cmd
+    assert long_cmd[1] == "a.bam", "the BAM is positional in stringtie"
+    assert long_cmd[long_cmd.index("-o") + 1] == "o.gtf"
+
+    assert mod.resolve_long_reads({"rna": {"read_type": "long"}}) is True
+    assert mod.resolve_long_reads({"rna": {"read_type": "short"}}) is False
+    assert mod.resolve_long_reads({}) is True, "default agrees with -ax splice"
+    with pytest.raises(SystemExit):
+        mod.resolve_long_reads({"rna": {"read_type": "paired"}})
+
+
+def test_introns_are_derived_from_exon_gaps_with_gtf_coordinates(tmp_path):
+    """StringTie emits no intron features, so they come from the exon gaps.
+
+    Coordinates are 1-based inclusive so they can be compared with a GFF3
+    without an off-by-one.
+    """
+    mod = _rna()
+    gtf = tmp_path / "s.gtf"
+    gtf.write_text(
+        '# comment\n'
+        'chr1\tStringTie\ttranscript\t100\t900\t.\t+\t.\tgene_id "g1"; transcript_id "t1"; cov "12.5";\n'
+        'chr1\tStringTie\texon\t100\t200\t.\t+\t.\tgene_id "g1"; transcript_id "t1";\n'
+        'chr1\tStringTie\texon\t301\t500\t.\t+\t.\tgene_id "g1"; transcript_id "t1";\n'
+        'chr1\tStringTie\texon\t601\t900\t.\t+\t.\tgene_id "g1"; transcript_id "t1";\n'
+        # a second transcript sharing the first intron -> support of 2
+        'chr1\tStringTie\ttranscript\t100\t500\t.\t+\t.\tgene_id "g1"; transcript_id "t2"; cov "3.0";\n'
+        'chr1\tStringTie\texon\t100\t200\t.\t+\t.\tgene_id "g1"; transcript_id "t2";\n'
+        'chr1\tStringTie\texon\t301\t500\t.\t+\t.\tgene_id "g1"; transcript_id "t2";\n'
+        # single-exon transcript contributes nothing
+        'chr2\tStringTie\ttranscript\t10\t90\t.\t-\t.\tgene_id "g2"; transcript_id "t3"; cov "1.0";\n'
+        'chr2\tStringTie\texon\t10\t90\t.\t-\t.\tgene_id "g2"; transcript_id "t3";\n'
+    )
+    introns = mod.introns_from_gtf(gtf)
+
+    assert ("chr1", 201, 300, "+") in introns, "intron is the gap, inclusive"
+    assert ("chr1", 501, 600, "+") in introns
+    assert len(introns) == 2, "the single-exon transcript yields no intron"
+
+    shared = introns[("chr1", 201, 300, "+")]
+    assert shared[0] == 2, "two transcripts support the shared intron"
+    assert shared[1] == 12.5, "coverage is the max over supporting transcripts"
+
+    out = tmp_path / "introns.tsv"
+    n = mod.write_introns(introns, out)
+    assert n == 2
+    lines = out.read_text().strip().split("\n")
+    assert lines[0].split("\t") == ["seqname", "start", "end", "strand",
+                                    "n_transcripts", "max_coverage"]
+    assert lines[1].startswith("chr1\t201\t300\t+\t2\t")
+
+
+def test_abutting_exons_yield_no_intron(tmp_path):
+    """A zero-length gap is not an intron; off-by-one here would invent junctions."""
+    mod = _rna()
+    gtf = tmp_path / "s.gtf"
+    gtf.write_text(
+        'chr1\tStringTie\ttranscript\t100\t300\t.\t+\t.\ttranscript_id "t1"; cov "1";\n'
+        'chr1\tStringTie\texon\t100\t200\t.\t+\t.\ttranscript_id "t1";\n'
+        'chr1\tStringTie\texon\t201\t300\t.\t+\t.\ttranscript_id "t1";\n'
+    )
+    assert mod.introns_from_gtf(gtf) == {}
+
+
+def test_minimap2_preset_and_stringtie_flag_agree_on_read_type():
+    """One setting drives both; they were allowed to disagree before.
+
+    The module previously used `-ax splice` for every read type, so short-read
+    users silently got a long-read aligner. A preset that does not match the
+    reads produces a worse alignment, not an error.
+    """
+    from pathlib import Path as P
+    root = P(__file__).resolve().parents[1]
+
+    common = (root / "workflow" / "rules" / "common.smk").read_text()
+    assert '"long": "splice"' in common and '"short": "splice:sr"' in common
+
+    align = (root / "workflow" / "scripts" / "rna_align.py").read_text(encoding="utf-8")
+    assert '"-ax", snakemake.params.preset' in align, "the preset must not be hardcoded"
+
+    # and the env must pin minimap2, since splice:sr is not in older builds
+    env = (root / "workflow" / "envs" / "minimap2.yaml").read_text()
+    assert "minimap2=" in env
+
+    # StringTie's half of the coupling
+    mod = _rna()
+    assert mod.resolve_long_reads({"rna": {"read_type": "short"}}) is False
+    assert "-L" not in mod.build_command("a.bam", "o.gtf", 1, False)
+
+
+# --- clade_router ----------------------------------------------------------
+
+def _clade():
+    return _load_script("clade_router.py")
+
+
+def test_generic_lineages_cannot_select_a_model():
+    """eukaryota_odb12 is both the likeliest to be staged and the likeliest to
+    score well -- small, universal gene set -- so it must be excluded before
+    comparing, not after, or it wins on nearly every genome.
+    """
+    mod = _clade()
+    for generic in ("eukaryota", "eukaryota_odb12", "bacteria_odb12"):
+        model, reason = mod.model_for_lineage(generic)
+        assert model is None
+        assert reason, "a refusal must say why"
+
+    scores = {"eukaryota_odb12": 99.0, "fungi_odb12": 71.0}
+    assert mod.best_lineage(scores) == "fungi_odb12"
+    assert mod.best_lineage({"eukaryota_odb12": 99.0}) is None
+
+
+def test_lineage_mapping_marks_its_judgement_calls():
+    """A broader lineage mapped to a narrower model is an approximation, and
+    the call must carry that forward rather than present it as a lookup.
+    """
+    mod = _clade()
+    model, caveat = mod.model_for_lineage("fungi_odb12")
+    assert model == "fungi" and caveat is None, "an exact match needs no caveat"
+
+    model, caveat = mod.model_for_lineage("stramenopiles_odb12")
+    assert model == "diatoms"
+    assert caveat and "broader" in caveat, "the approximation must be stated"
+
+    model, reason = mod.model_for_lineage("nematoda_odb12")
+    assert model is None, "Tiberius has no nematode model; do not invent one"
+    assert reason
+    # and it must not be substituted with a neighbouring Tiberius model
+    assert "insecta" not in reason and "vertebrates" not in reason
+
+
+def test_vipsania_clades_refuse_differently_from_genuinely_uncovered_ones():
+    """Vipsania is adopted and covers nematoda; Tiberius does not.
+
+    "our implementation has a gap" and "no model exists anywhere" ask different
+    things of the user, so the refusals must not read the same. And a
+    neighbouring Tiberius model must never be substituted: closing that clade
+    gap is the reason Vipsania was adopted.
+    """
+    mod = _clade()
+    assert "nematoda" in mod.VIPSANIA_ONLY_CLADES
+
+    model, reason = mod.model_for_lineage("nematoda_odb12")
+    assert model is None
+    assert "Vipsania" in reason, "say that a predictor we already chose covers it"
+    assert "not implemented" in reason
+
+    # a clade neither predictor covers reads differently
+    model, other = mod.model_for_lineage("placozoa_odb12")
+    assert model is None
+    assert "trained" in other
+    assert other != reason
+
+
+def test_taxid_mapping_prefers_the_specific_model():
+    """A mouse must get mammalia, not vertebrates: both are ancestors."""
+    mod = _clade()
+    mouse = [131567, 2759, 33208, 7711, 7742, 40674, 9989, 10066, 10088, 10090]
+    assert mod.ancestor_model_for_taxid(10090, mouse) == "mammalia"
+
+    chicken = [131567, 2759, 33208, 7711, 7742, 8782, 9031]
+    assert mod.ancestor_model_for_taxid(9031, chicken) == "vertebrates"
+
+    # nothing we ship covers it -> no model, rather than the nearest guess
+    amoeba = [131567, 2759, 554915, 5758]
+    assert mod.ancestor_model_for_taxid(5758, amoeba) is None
+
+
+def test_masking_variant_applies_to_mammalia_only():
+    """Only mammalia ships both variants; pairing the others would pick a model
+    that does not exist. See docs/masking.md.
+    """
+    mod = _clade()
+    assert mod.resolve_masking_variant("mammalia", True) == "mammalia_softmasking_v2"
+    assert mod.resolve_masking_variant("mammalia", False) == "mammalia_nosofttmasking_v2"
+    for other in ("fungi", "diatoms", "vertebrates", "angiosperms"):
+        assert mod.resolve_masking_variant(other, True) == other
+        assert mod.resolve_masking_variant(other, False) == other
+
+
+def test_clade_router_model_names_exist_on_disk():
+    """Every model this can return must be a vendored model_cfg, or the router
+    hands predict_chunk a name that fails only once inference starts.
+    """
+    from pathlib import Path as P
+    mod = _clade()
+    cfg_dir = P(__file__).resolve().parents[1] / "resources" / "tiberius_model_cfg"
+    available = {p.stem for p in cfg_dir.glob("*.yaml")}
+
+    returnable = set(mod.MAMMALIA_VARIANTS.values())
+    for model, _ in mod.LINEAGE_TO_MODEL.values():
+        if model != "mammalia":
+            returnable.add(model)
+    for model in mod.MODEL_TAX_IDS:
+        if model != "mammalia":
+            returnable.add(model)
+
+    missing = returnable - available
+    assert not missing, f"router can return models with no model_cfg: {missing}"
+
+
+def test_compleasm_genome_rows_are_not_silently_dropped(tmp_path):
+    """`"compleasm" in parts` tests tuple membership, not substring.
+
+    So the directory "compleasm_genome" does not match it, and when the genome
+    rule was added its summaries fell through every branch and vanished from
+    the report. The two must also be prefixed apart: one scores our annotation
+    and the other the assembly, and averaging them would be meaningless.
+    """
+    import types
+    mod = _load_script("summarize_metrics.py")
+
+    work = tmp_path / "results" / "sampleA" / "eval"
+    body = ("## lineage: fungi_odb12\nS:90.00%, 900\nD:1.00%, 10\n"
+            "F:2.00%, 20\nI:1.00%, 10\nM:6.00%, 60\nN:1000\n")
+    (work / "compleasm").mkdir(parents=True)
+    (work / "compleasm" / "summary.txt").write_text(body)
+    (work / "compleasm_genome").mkdir(parents=True)
+    (work / "compleasm_genome" / "summary.txt").write_text(
+        body.replace("S:90.00%, 900", "S:97.00%, 970"))
+
+    out_tsv = tmp_path / "m.tsv"
+    fake = types.SimpleNamespace(
+        input=[str(work / "compleasm" / "summary.txt"),
+               str(work / "compleasm_genome" / "summary.txt")],
+        output=types.SimpleNamespace(tsv=str(out_tsv), json=str(tmp_path / "m.json")),
+    )
+    mod.main(fake)
+
+    header = out_tsv.read_text().splitlines()[0].split("\t")
+    assert "compleasm_single_copy" in header
+    assert "compleasm_genome_single_copy" in header, "the genome rows were dropped"
+
+    row = dict(zip(header, out_tsv.read_text().splitlines()[1].split("\t")))
+    assert float(row["compleasm_single_copy"]) == 90.0
+    assert float(row["compleasm_genome_single_copy"]) == 97.0

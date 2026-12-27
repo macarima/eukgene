@@ -1,4 +1,8 @@
+# PINNED. `splice:sr`, the short-read spliced preset, is not present in every
+# older minimap2 build, and rna_align selects it from rna.read_type. Unpinned,
+# a short-read run on an older minimap2 fails at argument parsing or, worse,
+# falls back to a preset that is not splice-aware at all.
 channels: [conda-forge, bioconda]
 dependencies:
-  - minimap2
+  - minimap2=2.31
   - samtools

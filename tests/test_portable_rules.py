@@ -69,12 +69,12 @@ def test_link_falls_back_to_a_copy(tmp_path, monkeypatch, broken):
     assert src.read_text() == "ACGT"
 
 
-TOOLS = ["snakemake", "minimap2", "samtools", "miniprot"]
+TOOLS = ["snakemake", "minimap2", "samtools", "miniprot", "stringtie", "Red"]
 
 
 @pytest.mark.skipif(any(shutil.which(t) is None for t in TOOLS), reason=f"needs {TOOLS}")
 def test_evidence_rules_end_to_end(tmp_path):
-    """Import, align RNA and align proteins, from a folder with a space and Korean."""
+    """Import, mask, align and assemble, from a folder with a space and Korean."""
     data = tmp_path / "한글 폴더"
     subprocess.run([sys.executable, ROOT / "windows/native/make_testdata.py", data], check=True)
     table = data / "samples.tsv"
@@ -84,7 +84,9 @@ def test_evidence_rules_end_to_end(tmp_path):
         encoding="utf-8",
     )
     work = data / "results"
-    targets = [work / "toy" / "rna" / "aligned.bam", work / "toy" / "prot" / "miniprot.gff"]
+    toy = work / "toy"
+    targets = [toy / "rna" / "aligned.bam", toy / "prot" / "miniprot.gff",
+               toy / "rna" / "introns.tsv", toy / "mask" / "status.txt"]
     done = subprocess.run(
         ["snakemake", "--cores", "2", "--resources", "peak_mem=1", "mem_mb=14000",
          "--config", f"test_set={table.as_posix()}", f"workdir={work.as_posix()}",
@@ -98,3 +100,11 @@ def test_evidence_rules_end_to_end(tmp_path):
     assert int(count.stdout) > 4000
     assert (targets[0].parent / "aligned.bam.bai").exists()
     assert "\tmRNA\t" in targets[1].read_text()
+    assert len(targets[2].read_text().splitlines()) > 100
+    assert targets[3].read_text().startswith("masked-by-red"), targets[3].read_text()
+    assert b"\r" not in targets[2].read_bytes()
+    # The resource model is fitted to max_rss, so it has to count child processes here too.
+    bench = (toy / "benchmark" / "rna_align.tsv").read_text(encoding="utf-8")
+    print(bench)
+    head, row = (line.split("\t") for line in bench.splitlines()[:2])
+    assert float(dict(zip(head, row))["max_rss"]) > 50, bench

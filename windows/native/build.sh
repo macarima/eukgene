@@ -15,7 +15,7 @@ S=$H/build/src; O=$H/build/obj; B=$H/build/bin
 mkdir -p "$S" "$O" "$B"
 
 declare -A REPO=(
-  [minimap2]="lh3/minimap2 79c9cc186b95f50bd899f69b48eba995ced810c6"
+  [minimap2]="lh3/minimap2 3c28777e7e2dcc90f825de1b9f17a89cca7d4452"
   [miniprot]="lh3/miniprot 671db243f964a68bd724af11cd9964d840f29c43"
   [stringtie]="gpertea/stringtie 65ef9bc1dafd277691d8cb17fb3c8b85f74a907e"
   [gffcompare]="gpertea/gffcompare 8f1bca369cdbf8d4a3beca8eea19ef55986f67de"

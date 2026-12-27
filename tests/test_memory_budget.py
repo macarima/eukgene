@@ -584,3 +584,51 @@ def test_chunk_bases_is_configurable_and_defaults_to_auto():
     assert "def resolve_chunk_bases(" in common
     # Sized from the budget, not from a constant.
     assert "affordable_group_mb" in common
+
+
+def test_measured_peaks_reach_the_report(tmp_path, monkeypatch):
+    """parse_benchmark and collect_peaks were tested but never called.
+
+    Every peak figure in this project so far was read out of a benchmark TSV by
+    hand. Given how often the memory model has been refitted off those numbers,
+    the run's own report must carry them.
+    """
+    import types
+    mod = _load("summarize_metrics.py")
+
+    work = tmp_path / "results"
+    bench = work / "tilletiopsis" / "benchmark"
+    bench.mkdir(parents=True)
+    (bench / "predict_chunk.tsv").write_text(
+        "s\th:m:s\tmax_rss\n"
+        "120\t0:02:00\t11000.5\n"
+        "130\t0:02:10\t12500.25\n"
+    )
+    evaldir = work / "tilletiopsis" / "eval"
+    evaldir.mkdir(parents=True)
+    (evaldir / "gffcompare.stats").write_text("")
+
+    out_tsv = tmp_path / "metrics.tsv"
+    out_json = tmp_path / "metrics.json"
+    fake = types.SimpleNamespace(
+        input=types.SimpleNamespace(
+            benchmarks=[str(bench / "predict_chunk.tsv")],
+            __iter__=lambda self: iter([]),
+        ),
+        output=types.SimpleNamespace(tsv=str(out_tsv), json=str(out_json)),
+    )
+    # main() iterates snakemake.input directly, so give it an iterable too
+    fake.input = _InputStub([str(evaldir / "gffcompare.stats")],
+                            benchmarks=[str(bench / "predict_chunk.tsv")])
+
+    mod.main(fake)
+    text = out_tsv.read_text()
+    assert "peak_mb_predict_chunk" in text, "the measured peak is not reported"
+    assert "12500.25" in text, "the worst case must win, not the first row"
+
+
+class _InputStub(list):
+    def __init__(self, items, **kwargs):
+        super().__init__(items)
+        for key, value in kwargs.items():
+            setattr(self, key, value)

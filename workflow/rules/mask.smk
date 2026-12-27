@@ -13,6 +13,9 @@ Masking failure warns and continues; it never aborts the run.
 """
 
 rule mask_external:
+    # Linked where the platform allows it, copied where it does not: Windows
+    # restricts symlinks to privileged or developer-mode accounts. See
+    # link_or_copy in _proc.py.
     input:
         fasta = lambda w: config["mask"]["external_fasta"],
     output:

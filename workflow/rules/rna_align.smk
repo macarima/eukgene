@@ -1,5 +1,18 @@
-"""rna-align — minimap2. HISAT2 was dropped: minimap2 -x splice covers both
-short and long reads, and one aligner is one fewer thing to install.
+"""rna-align — minimap2. HISAT2 was dropped: minimap2 covers both short and
+long reads, and one aligner is one fewer thing to install.
+
+But it covers them with DIFFERENT PRESETS, and this module used plain
+`-ax splice` for everything. That preset is for long reads; minimap2 has
+`splice:sr` for short RNA-seq, confirmed in options.c (it adds MM_F_SR_RNA,
+fragment and weak-pairing mode, and retunes the scoring) and in the installed
+2.31-r1302's own help text. So the earlier claim that one preset covered both
+was wrong, and short-read users were getting a long-read aligner silently.
+
+The preset now follows rna.read_type, and it is coupled to StringTie's -L:
+long reads get `splice` plus -L, short reads get `splice:sr` and no -L. Set
+them together or neither is right, and the failure mode is a quietly worse
+assembly rather than an error. See docs/rnaseq.md; minimap2 is pinned because
+`splice:sr` is not in every older build.
 
 `-I` is set explicitly rather than left at its default, which is a correctness
 matter and not a tuning one. minimap2 loads at most `-I` target bases into RAM
@@ -33,5 +46,7 @@ rule rna_align:
     params:
         # Keep the index single-part: see the module docstring.
         index_batch = lambda w: f"{max(4, int((genome_mb(w.sample) or 4000) / 1000) + 1)}G",
+        # splice for long reads, splice:sr for short. Must agree with StringTie's -L.
+        preset = lambda w: rna_preset(),
     script:
         "../scripts/rna_align.py"

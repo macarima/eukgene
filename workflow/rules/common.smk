@@ -375,7 +375,8 @@ MEM_MODEL = {
     "predict_chunk":  {"base_mb": 22000, "per_gb_mb": 0},
     "predict_gather": {"base_mb": 1000, "per_gb_mb": 500},
     "combine":        {"base_mb": 1000, "per_gb_mb": 500},
-    "compleasm":      {"base_mb": 4000, "per_gb_mb": 0},
+    "compleasm_protein": {"base_mb": 4000, "per_gb_mb": 0},
+    "compleasm_genome":  {"base_mb": 4000, "per_gb_mb": 0},
     "omark":          {"base_mb": 4000, "per_gb_mb": 0},
     "gffcompare":     {"base_mb": 1000, "per_gb_mb": 200},
 }
@@ -733,6 +734,28 @@ def mem_mb(rule):
 # either way, it just needs a bigger machine. Declared here so it does not
 # depend on job ordering happening to work out.
 PEAK_RULES = ["rna_align", "predict_chunk"]
+
+
+RNA_PRESETS = {"long": "splice", "short": "splice:sr"}
+
+
+def rna_read_type():
+    """long | short. Decides the minimap2 preset AND StringTie's -L together."""
+    value = str(config.get("rna", {}).get("read_type", "long")).lower()
+    if value not in RNA_PRESETS:
+        raise WorkflowError(
+            f"rna.read_type is {value!r}; expected one of {sorted(RNA_PRESETS)}."
+        )
+    return value
+
+
+def rna_preset():
+    """minimap2 -ax preset for the configured read type.
+
+    `splice` is the long-read spliced preset; `splice:sr` is the short-read one
+    and is not present in older minimap2 builds, which is why the env pins it.
+    """
+    return RNA_PRESETS[rna_read_type()]
 
 
 def preflight_memory():

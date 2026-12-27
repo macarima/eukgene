@@ -59,4 +59,4 @@ jobs:
       - run: pip install -q snakemake pytest pyyaml
       - run: |
           $env:PATH = "$pwd\bin;$env:PATH"
-          python -m pytest -q tests
+          python -m pytest -q -rP tests
