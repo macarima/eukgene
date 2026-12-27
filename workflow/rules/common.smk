@@ -158,6 +158,32 @@ def providers(wildcards=None):
     return configured
 
 
+def active_rules():
+    """Rule names this configuration will actually execute.
+
+    Drives the citation list: a tool that was configured but skipped does not
+    belong in someone's methods section. Derived from config rather than from
+    Snakemake's realised DAG so that it is available before the run, and so a
+    dry run can show the user what they will be asked to cite.
+    """
+    rules = ["predict_chunk", "predict_gather", "combine", "split_genome"]
+    if any(has_rnaseq(s) for s in SAMPLES):
+        rules += ["rna_align", "rna_assemble"]
+    if any(has_proteins(s) for s in SAMPLES):
+        rules.append("prot_align")
+    if config["mask"]["enabled"] and config["mask"]["engine"] == "red":
+        rules.append("mask_red")
+    if config["evaluate"]["gffcompare"]:
+        rules += ["gffcompare", "extract_proteins"]
+    if config["evaluate"]["compleasm"]:
+        rules.append("compleasm")
+    if config["evaluate"]["omark"]:
+        rules.append("omark")
+    if config["tiberius"]["model_cfg"] == "auto" and not RESOLVED_MODELS:
+        rules.append("clade_call")
+    return rules
+
+
 def validate_mask_model_pairing():
     """Check every sample's mask/model pairing at workflow load time.
 

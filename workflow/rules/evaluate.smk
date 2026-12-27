@@ -109,3 +109,37 @@ rule compare_baseline:
         WORK / "report" / "compare_baseline.log",
     script:
         "../scripts/compare_baseline.py"
+
+
+rule record_versions:
+    """Record the version of every tool that ran.
+
+    Needed for reproducibility regardless, and the citation list reuses it, so
+    the two never disagree about what actually ran.
+    """
+    output:
+        json = WORK / "report" / "versions.json",
+    log:
+        WORK / "report" / "versions.log",
+    script:
+        "../scripts/record_versions.py"
+
+
+rule citations:
+    """Emit the citation list for the tools used in this run.
+
+    BibTeX and plain text, ready to paste into a methods section. Only tools
+    whose rules actually ran are included.
+    """
+    input:
+        registry = "resources/citations.yaml",
+        versions = WORK / "report" / "versions.json",
+    output:
+        bib = WORK / "report" / "citations.bib",
+        txt = WORK / "report" / "citations.txt",
+    params:
+        rules_run = lambda w: active_rules(),
+    log:
+        WORK / "report" / "citations.log",
+    script:
+        "../scripts/emit_citations.py"

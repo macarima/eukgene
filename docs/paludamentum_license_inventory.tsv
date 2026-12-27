@@ -1,0 +1,98 @@
+# Paludamentum 02048ae 기준 파일별 라이선스 (tests/figures 제외)
+# {'Artistic-1.0': 86, 'MIT': 9}
+path	license	basis
+LICENSE	Artistic-1.0	헤더에 명시
+bin/aln2hints.pl	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/assembly_hints.py	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/cap_isoforms_per_gene.py	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/check_internal_stops.py	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/choose_locus_threshold.py	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/combine_genesets.py	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/completeness_summary.py	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/concat_assemblies.py	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/fantasia_gpu_check.sh	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/fantasia_merge_csv.py	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/feelnc_to_gff3.py	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/filterIntronsFindStrand.pl	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/filter_proteins.py	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/filter_stringtie_gtf.py	Artistic-1.0	헤더에 명시
+bin/fix_cds_phases.py	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/gene_support.py	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/gff3_lib.py	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/locus_threshold_introns.py	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/longest_isoform.py	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/merge_annotations.py	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/merge_intron_hints.py	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/miniprot_table_wrapper.sh	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/normalize_gff3.py	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/paludamentum_report.py	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/plot_style.py	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/rank_species_from_diamond.py	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/revise_pep.py	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/rfam_family_types.tsv	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/sanity_filter_gff3.py	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/shorten_incomplete.py	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/split_genome_fasta.py	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/td_revised_to_genome.py	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/tiberius_batch_size.py	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/tiberius_model_args.py	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/translate_gff.py	Artistic-1.0	헤더 없음 → 저장소 기본
+bin/validate_gff3.sh	Artistic-1.0	헤더 없음 → 저장소 기본
+conf/base.config	Artistic-1.0	저장소 기본
+conf/blosum62.csv	Artistic-1.0	저장소 기본
+conf/cleanup.config	Artistic-1.0	저장소 기본
+conf/combiner_classifier_abinitio_v1.json	Artistic-1.0	저장소 기본
+conf/combiner_classifier_protonly_v1.json	Artistic-1.0	저장소 기본
+conf/combiner_classifier_v1.json	Artistic-1.0	저장소 기본
+conf/combiner_classifier_vipsania_v1.json	Artistic-1.0	저장소 기본
+conf/hc_genes.yaml	Artistic-1.0	저장소 기본
+conf/local.config	Artistic-1.0	저장소 기본
+conf/parameters.yaml	Artistic-1.0	저장소 기본
+conf/slurm_generic.config	Artistic-1.0	저장소 기본
+conf/user_hpc_template.config	Artistic-1.0	저장소 기본
+lib_nf/citations.nf	Artistic-1.0	저장소 기본
+lib_nf/functions.nf	Artistic-1.0	저장소 기본
+lib_nf/methods.nf	Artistic-1.0	저장소 기본
+main.nf	Artistic-1.0	저장소 기본
+modules/assembly.nf	Artistic-1.0	저장소 기본
+modules/combine.nf	Artistic-1.0	저장소 기본
+modules/completeness.nf	Artistic-1.0	저장소 기본
+modules/diamond.nf	Artistic-1.0	저장소 기본
+modules/download.nf	Artistic-1.0	저장소 기본
+modules/drusilla.nf	Artistic-1.0	저장소 기본
+modules/ena.nf	Artistic-1.0	저장소 기본
+modules/fantasia.nf	Artistic-1.0	저장소 기본
+modules/finalize.nf	Artistic-1.0	저장소 기본
+modules/genefinder.nf	Artistic-1.0	저장소 기본
+modules/isoseq.nf	Artistic-1.0	저장소 기본
+modules/ncrna.nf	Artistic-1.0	저장소 기본
+modules/proteins.nf	Artistic-1.0	저장소 기본
+modules/qc.nf	Artistic-1.0	저장소 기본
+modules/rnacov.nf	Artistic-1.0	저장소 기본
+modules/rnaseq.nf	Artistic-1.0	저장소 기본
+modules/transdecoder.nf	Artistic-1.0	저장소 기본
+modules/util.nf	Artistic-1.0	저장소 기본
+modules/varus.nf	Artistic-1.0	저장소 기본
+modules/vipsania.nf	Artistic-1.0	저장소 기본
+paludamentum/__init__.py	Artistic-1.0	헤더 없음 → 저장소 기본
+paludamentum/__main__.py	Artistic-1.0	헤더 없음 → 저장소 기본
+paludamentum/cli.py	Artistic-1.0	헤더 없음 → 저장소 기본
+paludamentum/ena.py	Artistic-1.0	헤더 없음 → 저장소 기본
+paludamentum/launcher.py	Artistic-1.0	헤더 없음 → 저장소 기본
+subworkflows/ab_initio.nf	Artistic-1.0	저장소 기본
+subworkflows/genefinder.nf	Artistic-1.0	저장소 기본
+subworkflows/hc_combined.nf	Artistic-1.0	저장소 기본
+subworkflows/inputs.nf	Artistic-1.0	저장소 기본
+subworkflows/isoseq_evidence.nf	Artistic-1.0	저장소 기본
+subworkflows/postprocess.nf	Artistic-1.0	저장소 기본
+subworkflows/protein_evidence.nf	Artistic-1.0	저장소 기본
+subworkflows/rnaseq_evidence.nf	Artistic-1.0	저장소 기본
+bin/add_utrs_from_stringtie.py	MIT	BRAKER4에서 복사/이식 (헤더에 명시)
+bin/compleasm_wrapper.py	MIT	BRAKER4에서 복사/이식 (헤더에 명시)
+bin/fantasia_decorate_gff3.py	MIT	BRAKER4에서 복사/이식 (헤더에 명시)
+bin/fantasia_summary.py	MIT	BRAKER4에서 복사/이식 (헤더에 명시)
+bin/gene_set_statistics.py	MIT	BRAKER4에서 복사/이식 (헤더에 명시)
+bin/gff3_to_ena.py	MIT	BRAKER4에서 복사/이식 (헤더에 명시)
+bin/infernal_to_gff3.py	MIT	BRAKER4에서 복사/이식 (헤더에 명시)
+bin/merge_ncrna_gff3.py	MIT	BRAKER4에서 복사/이식 (헤더에 명시)
+bin/prefix_trna_ids.sh	MIT	BRAKER4에서 복사/이식 (헤더에 명시)

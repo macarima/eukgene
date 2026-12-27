@@ -49,3 +49,29 @@ without allowing a real regression.
 *Tilletiopsis washingtonensis* (21 Mb, GCF_003144115.1) is the per-commit
 regression genome: small enough to run on CPU every time, with a published
 baseline to diff against. The full test set runs at the end of each stage.
+
+## Citation list in the run report
+
+Every run writes `report/citations.bib` and `report/citations.txt`: the tools
+actually used in that run, in BibTeX and plain text, ready to paste into a
+methods section. It ships with an ordinary annotation run, not only with
+benchmarking — it is for the user writing a paper, not for us.
+
+The rationale (macarima, 2026-12-27) is that the underlying tools all have to be
+cited anyway. The cost is near zero because versions are already recorded for
+reproducibility, it discharges our own attribution obligation automatically, and
+it sends real citations back to the upstream authors.
+
+Two rules hold it honest:
+
+* **Cite only what ran.** `active_rules()` derives the tool set from the
+  configuration, so Red with masking off and minimap2 with no RNA-seq do not
+  appear. A citation for a tool that never executed is a false methods claim.
+* **Never emit an unverified DOI silently.** Each registry entry carries
+  `verified`, set only when the DOI was checked against the publisher or the
+  tool's own README. Unverified entries render in a separate, clearly marked
+  section. A fabricated citation ends up in a manuscript, so this is enforced in
+  `tests/test_citations.py` rather than left to care.
+
+The registry is `resources/citations.yaml` and it is the same inventory as
+`THIRD_PARTY_LICENSES.md`. A tool added to an env file belongs in both.

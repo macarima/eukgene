@@ -31,12 +31,20 @@ rule all:
     input:
         WORK / "report" / "metrics.tsv",
         WORK / "report" / "baseline_comparison.tsv",
+        WORK / "report" / "citations.bib",
+        WORK / "report" / "citations.txt",
 
 
 rule annotate:
-    """Annotation only, no evaluation — what the GUI actually runs."""
+    """Annotation only, no evaluation — what the GUI actually runs.
+
+    The citation list ships with an ordinary annotation run too, not just with
+    benchmarking: it is for the user writing a paper, not for us.
+    """
     input:
         expand(str(WORK / "{sample}" / "final.gff3"), sample=SAMPLES),
+        WORK / "report" / "citations.bib",
+        WORK / "report" / "citations.txt",
 
 
 rule baseline:

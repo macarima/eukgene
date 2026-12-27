@@ -1,0 +1,217 @@
+# Citation registry for bundled tools.
+#
+# The run report emits citations for the tools ACTUALLY used in that run, in
+# BibTeX and plain text, so the user can paste them into a methods section.
+# Rationale (macarima, 2026-12-27): these tools have to be cited anyway, we
+# already record versions for reproducibility, and emitting them discharges our
+# own attribution obligation and sends real citations upstream.
+#
+# `verified` records whether the DOI was checked against the publisher, not
+# recalled. Never add an entry with a DOI you have not checked: a fabricated
+# citation goes straight into somebody's paper.
+#
+# `rules` lists the workflow rules whose use implies this citation. A tool that
+# did not run is not cited.
+
+tiberius:
+  rules: [predict_chunk, predict_gather]
+  always: true          # the backbone; cited even if a rule name changes
+  plain: >-
+    Gabriel L, Brůna T, Kaur A, Krishnan A, Ortmann F, Salamov A, Talbot S,
+    Becker F, Krieg R, Wheat CW, Grigoriev IV, Stanke M, Hoff KJ. Accurate ab
+    initio gene prediction in eukaryotes with Tiberius in multiple clades.
+    bioRxiv. 2026. doi:10.64898/2026.04.24.720536
+  verified: true        # BibTeX taken verbatim from the upstream README
+  bibtex: |
+    @article{gabriel2026accurate,
+      author    = {Gabriel, Lars and Br{\r{u}}na, Tom{\'a}{\v{s}} and Kaur, Asees and Krishnan, Anish and Ortmann, Felix and Salamov, Asaf and Talbot, Samuel and Becker, Felix and Krieg, Richard and Wheat, Christopher W. and Grigoriev, Igor V. and Stanke, Mario and Hoff, Katharina J.},
+      title     = {Accurate ab initio gene prediction in eukaryotes with {Tiberius} in multiple clades},
+      journal   = {bioRxiv},
+      year      = {2026},
+      doi       = {10.64898/2026.04.24.720536},
+      publisher = {Cold Spring Harbor Laboratory}
+    }
+
+tiberius_method:
+  rules: [predict_chunk, predict_gather]
+  always: true
+  plain: >-
+    Gabriel L, Becker F, Hoff KJ, Stanke M. Tiberius: end-to-end deep learning
+    with an HMM for gene prediction. Bioinformatics. 2024;40(12):btae685.
+    doi:10.1093/bioinformatics/btae685
+  verified: true        # BibTeX taken verbatim from the upstream README
+  bibtex: |
+    @article{gabriel2024tiberius,
+      author  = {Gabriel, Lars and Becker, Felix and Hoff, Katharina J. and Stanke, Mario},
+      title   = {{Tiberius}: end-to-end deep learning with an {HMM} for gene prediction},
+      journal = {Bioinformatics},
+      volume  = {40},
+      number  = {12},
+      pages   = {btae685},
+      year    = {2024},
+      month   = dec,
+      doi     = {10.1093/bioinformatics/btae685}
+    }
+
+snakemake:
+  rules: []
+  always: true          # every run is a Snakemake run
+  plain: >-
+    Mölder F, Jablonski KP, Letcher B, et al. Sustainable data analysis with
+    Snakemake. F1000Research. 2021;10:33.
+    doi:10.12688/f1000research.29032.2
+  verified: false       # TODO(stage 1): check DOI and author list
+  bibtex: |
+    @article{molder2021snakemake,
+      author  = {M{\"o}lder, Felix and Jablonski, Kim Philipp and Letcher, Brice and Hall, Michael B. and Tomkins-Tinch, Christopher H. and Sochat, Vanessa and Forster, Jan and Lee, Soohyun and Twardziok, Sven O. and Kanitz, Alexander and Wilm, Andreas and Holtgrewe, Manuel and Rahmann, Sven and Nahnsen, Sven and K{\"o}ster, Johannes},
+      title   = {Sustainable data analysis with {Snakemake}},
+      journal = {F1000Research},
+      volume  = {10},
+      pages   = {33},
+      year    = {2021},
+      doi     = {10.12688/f1000research.29032.2}
+    }
+
+minimap2:
+  rules: [rna_align]
+  plain: >-
+    Li H. Minimap2: pairwise alignment for nucleotide sequences.
+    Bioinformatics. 2018;34(18):3094-3100. doi:10.1093/bioinformatics/bty191
+  verified: true        # checked: minimap2 README
+  bibtex: |
+    @article{li2018minimap2,
+      author  = {Li, Heng},
+      title   = {Minimap2: pairwise alignment for nucleotide sequences},
+      journal = {Bioinformatics},
+      volume  = {34},
+      number  = {18},
+      pages   = {3094--3100},
+      year    = {2018},
+      doi     = {10.1093/bioinformatics/bty191}
+    }
+
+miniprot:
+  rules: [prot_align]
+  plain: >-
+    Li H. Protein-to-genome alignment with miniprot. Bioinformatics.
+    2023;39:btad014. doi:10.1093/bioinformatics/btad014
+  verified: true        # checked: miniprot README (PMID 36648328)
+  bibtex: |
+    @article{li2023miniprot,
+      author  = {Li, Heng},
+      title   = {Protein-to-genome alignment with miniprot},
+      journal = {Bioinformatics},
+      volume  = {39},
+      pages   = {btad014},
+      year    = {2023},
+      doi     = {10.1093/bioinformatics/btad014}
+    }
+
+stringtie2:
+  rules: [rna_assemble]
+  plain: >-
+    Kovaka S, Zimin AV, Pertea GM, Razaghi R, Salzberg SL, Pertea M.
+    Transcriptome assembly from long-read RNA-seq alignments with StringTie2.
+    Genome Biology. 2019;20:278. doi:10.1186/s13059-019-1910-1
+  verified: true        # checked: StringTie README
+  bibtex: |
+    @article{kovaka2019stringtie2,
+      author  = {Kovaka, Sam and Zimin, Aleksey V. and Pertea, Geo M. and Razaghi, Roham and Salzberg, Steven L. and Pertea, Mihaela},
+      title   = {Transcriptome assembly from long-read {RNA-seq} alignments with {StringTie2}},
+      journal = {Genome Biology},
+      volume  = {20},
+      pages   = {278},
+      year    = {2019},
+      doi     = {10.1186/s13059-019-1910-1}
+    }
+
+gffcompare:
+  rules: [gffcompare, extract_proteins]
+  plain: >-
+    Pertea G, Pertea M. GFF Utilities: GffRead and GffCompare.
+    F1000Research. 2020;9:304. doi:10.12688/f1000research.23297.1
+  verified: true        # checked: gffcompare README asks for the .1 revision
+  bibtex: |
+    @article{pertea2020gff,
+      author  = {Pertea, Geo and Pertea, Mihaela},
+      title   = {{GFF} Utilities: {GffRead} and {GffCompare}},
+      journal = {F1000Research},
+      volume  = {9},
+      pages   = {304},
+      year    = {2020},
+      doi     = {10.12688/f1000research.23297.1}
+    }
+
+compleasm:
+  rules: [compleasm, clade_call]
+  plain: >-
+    Huang N, Li H. compleasm: a faster and more accurate reimplementation of
+    BUSCO. Bioinformatics. 2023;39(10):btad595.
+    doi:10.1093/bioinformatics/btad595
+  verified: true        # checked: Bioinformatics 39(10) btad595, PMC10558035
+  bibtex: |
+    @article{huang2023compleasm,
+      author  = {Huang, Neng and Li, Heng},
+      title   = {compleasm: a faster and more accurate reimplementation of {BUSCO}},
+      journal = {Bioinformatics},
+      volume  = {39},
+      number  = {10},
+      pages   = {btad595},
+      year    = {2023},
+      doi     = {10.1093/bioinformatics/btad595}
+    }
+
+omark:
+  rules: [omark]
+  plain: >-
+    Nevers Y, Warwick Vesztrocy A, Rossier V, Train CM, Altenhoff A, Dessimoz C,
+    Glover NM. Quality assessment of gene repertoire annotations with OMArk.
+    Nature Biotechnology. 2025;43:124-133. doi:10.1038/s41587-024-02147-w
+  verified: true        # checked: Nature Biotechnology, PMC11738984
+  bibtex: |
+    @article{nevers2025omark,
+      author  = {Nevers, Yannis and Warwick Vesztrocy, Alex and Rossier, Victor and Train, Cl{\'e}ment-Marie and Altenhoff, Adrian and Dessimoz, Christophe and Glover, Natasha M.},
+      title   = {Quality assessment of gene repertoire annotations with {OMArk}},
+      journal = {Nature Biotechnology},
+      volume  = {43},
+      pages   = {124--133},
+      year    = {2025},
+      doi     = {10.1038/s41587-024-02147-w}
+    }
+
+red:
+  rules: [mask_red]
+  plain: >-
+    Girgis HZ. Red: an intelligent, rapid, accurate tool for detecting repeats
+    de-novo on the genomic scale. BMC Bioinformatics. 2015;16:227.
+    doi:10.1186/s12859-015-0654-5
+  verified: true        # checked: samtools README BibTeX
+  bibtex: |
+    @article{girgis2015red,
+      author  = {Girgis, Hani Z.},
+      title   = {Red: an intelligent, rapid, accurate tool for detecting repeats de-novo on the genomic scale},
+      journal = {BMC Bioinformatics},
+      volume  = {16},
+      pages   = {227},
+      year    = {2015},
+      doi     = {10.1186/s12859-015-0654-5}
+    }
+
+samtools:
+  rules: [rna_align]
+  plain: >-
+    Danecek P, Bonfield JK, Liddle J, et al. Twelve years of SAMtools and
+    BCFtools. GigaScience. 2021;10(2):giab008.
+    doi:10.1093/gigascience/giab008
+  verified: true        # checked: F1000Research 10:33, PMC8114187
+  bibtex: |
+    @article{danecek2021samtools,
+      author  = {Danecek, Petr and Bonfield, James K. and Liddle, Jennifer and Marshall, John and Ohan, Valeriu and Pollard, Martin O. and Whitwham, Andrew and Keane, Thomas and McCarthy, Shane A. and Davies, Robert M. and Li, Heng},
+      title   = {Twelve years of {SAMtools} and {BCFtools}},
+      journal = {GigaScience},
+      volume  = {10},
+      number  = {2},
+      pages   = {giab008},
+      year    = {2021},
+      doi     = {10.1093/gigascience/giab008}
+    }
