@@ -525,3 +525,14 @@ def test_many_short_sequences_do_not_trip_the_chunk_guard(tmp_path):
     message = str(excinfo.value)
     assert "is not the problem" in message
     assert "before any sequence is read" in message
+
+
+def test_chunk_bases_is_configurable_and_defaults_to_auto():
+    """It is the memory lever, so it must be visible in the config rather than
+    living only as a .get() default in the source."""
+    text = (Path(__file__).resolve().parents[1] / "config" / "config.yaml").read_text()
+    assert "chunk_bases: auto" in text
+    common = (RULES / "common.smk").read_text()
+    assert "def resolve_chunk_bases(" in common
+    # Sized from the budget, not from a constant.
+    assert "affordable_group_mb" in common

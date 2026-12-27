@@ -55,6 +55,21 @@ predictors:
     batch_size: 16
     # Scatter inference over sequences so CPU runs use more than one core.
     scatter_by: sequence
+    # Bases per chunk. `auto` sizes each chunk to the memory budget.
+    #
+    # THIS is the memory lever. Each chunk is a separate process and is given a
+    # group limit at least its own size, so it is exactly one group and starts
+    # from a clean process. MEASURED: several groups in one process cost more
+    # than the largest of them -- a 5.4 Mb largest group took 15.3 GiB in a
+    # whole-genome run against 11.0-12.3 GiB as its own chunk, and at a 2.6 Mb
+    # largest group the whole-genome figure was still 15.3 GiB. Memory is not
+    # fully released between groups, so --group_size_limit within one process is
+    # not an effective control.
+    #
+    # It cannot help with a single sequence longer than the chunk target: the
+    # splitter never cuts inside a sequence, so such a chromosome is one chunk
+    # whatever this is set to.
+    chunk_bases: auto
     # Mb of the longest single sequence in the assembly. REQUIRED for the memory
     # guard to mean anything, because bricks2marble cannot cut a sequence: a
     # group can exceed --group_size_limit by one whole sequence, so the

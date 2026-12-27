@@ -683,7 +683,7 @@ def resolve_batch_size():
         f"{predicted_peak_mb(candidate)} MB peak "
         f"({candidate * MB_PER_BATCH_UNIT} MB for the batch plus "
         f"{int(chunk_mem_mb())} MB for a "
-        f"{config['predictors']['tiberius'].get('chunk_bases', 20_000_000)/1e6:.0f} Mb chunk, "
+        f"{resolve_chunk_bases()/1e6:.0f} Mb chunk, "
         f"plus margin: {predicted_peak_mb(candidate)} MB declared).")
     return candidate
 
