@@ -31,6 +31,12 @@ def test_no_rule_uses_a_shell():
         assert not re.search(r"^\s+shell:", smk.read_text(encoding="utf-8"), re.M), smk.name
 
 
+def test_no_rule_turns_a_path_into_a_native_string():
+    r"""Snakemake writes outputs with "/". A "\\" path never matches them on Windows."""
+    for f in [ROOT / "workflow" / "Snakefile", *(ROOT / "workflow").rglob("*.smk")]:
+        assert not re.search(r"str\(\s*WORK\b", f.read_text(encoding="utf-8")), f.name
+
+
 def test_stdout_is_not_translated(tmp_path):
     out = tmp_path / "out"
     _proc.run(py("import sys; sys.stdout.buffer.write(b'a\\n\\x1ab\\r\\n')"), tmp_path / "log", stdout=out)

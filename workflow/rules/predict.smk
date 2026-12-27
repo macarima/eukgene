@@ -39,8 +39,8 @@ def _chunks(wildcards):
     d = checkpoints.split_genome.get(**wildcards).output.chunks
     ids = glob_wildcards(Path(d) / "{chunk}.fa").chunk
     return expand(
-        str(WORK / wildcards.sample / "predict" / wildcards.predictor
-            / "parts" / "{chunk}.gff3"),
+        (WORK / wildcards.sample / "predict" / wildcards.predictor
+            / "parts" / "{chunk}.gff3").as_posix(),
         chunk=ids)
 
 
