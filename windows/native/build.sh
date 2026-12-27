@@ -79,7 +79,8 @@ build_samtools() {
   [ -f configure ] || { autoheader; autoconf -Wno-syntax; }
   [ -f config.mk ] || CPPFLAGS="-I$H/shim $DEF" LDFLAGS="-L$O" ./configure -q --host=$P CC=$CC AR=$P-ar --without-curses --with-htslib="$S/htslib"
   # Linked with the C++ driver because the regex shim is C++.
-  make -s $J samtools CC="$CC" LDFLAGS="-L$O $SHIM $LD" \
+  # Without this it reports the commit, since a shallow clone has no tags.
+  make -s $J samtools PACKAGE_VERSION=1.22 CC="$CC" LDFLAGS="-L$O $SHIM $LD" \
     LIBS="-lregex -lstdc++ -lws2_32 -lpthread"
   cp samtools.exe "$B/" 2>/dev/null || cp samtools "$B/samtools.exe"
 }

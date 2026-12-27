@@ -1,3 +1,11 @@
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "workflow" / "scripts"))
+
+
 
 
 def test_native_windows_batch_ceiling_is_a_ceiling_not_a_default():
@@ -45,3 +53,14 @@ def test_native_model_is_not_used_off_native():
     import _memmodel as m
     assert m.peak_mb(4, 20.0) != m.peak_mb(4, 20.0, native_windows=True)
     assert m.coefficients(False) == (m.BASE_MB, m.MB_PER_BATCH_UNIT, m.SQRT_COEF_MB)
+
+
+def test_chunk_guard_uses_the_native_model_on_windows(tmp_path):
+    """The guard must agree with the budget the rule declared. With the WSL
+    numbers it would refuse a chunk that native Windows holds in 2.5 GiB."""
+    import predict_chunk as pc
+    fasta = tmp_path / "chunk.fa"
+    fasta.write_text(">s\n" + "ACGT" * 1_235_000 + "\n")
+    pc.check_group_memory(fasta, 6000, 4, 100080, advisory=False, native_windows=True)
+    with pytest.raises(SystemExit):
+        pc.check_group_memory(fasta, 6000, 4, 100080, advisory=False)

@@ -8,6 +8,8 @@ administrator rights. Everything goes into one folder; delete it to uninstall.
         artifact of the "Windows tools" workflow)
 -Dir    where to install; default %LOCALAPPDATA%\eukgene
 
+Needs a 64-bit Windows computer with at least 16 GB of memory.
+
 Run it again to repair or update. Then use windows\eukgene.ps1.
 #>
 param(
@@ -28,6 +30,10 @@ function Get-Archive($url, $to) {
 $needed = 'minimap2', 'miniprot', 'samtools', 'stringtie', 'gffcompare', 'gffread', 'Red', 'fastp'
 $missing = $needed | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Tools "$_.exe")) }
 if ($missing) { throw "Not found in ${Tools}: $($missing -join ', ')" }
+
+# The size of the modules: Windows itself reports less than is installed.
+$ram = (Get-CimInstance Win32_PhysicalMemory | Measure-Object Capacity -Sum).Sum / 1GB
+if ($ram -and $ram -lt 16) { Write-Warning "This computer has $ram GB of memory. eukgene is made for 16 GB or more, so runs may be slow or fail." }
 
 New-Item -ItemType Directory -Force "$Dir\bin" | Out-Null
 $Dir = (Resolve-Path -LiteralPath $Dir).ProviderPath
@@ -63,9 +69,6 @@ if (-not (Test-Path -LiteralPath "$home_\tiberius.py")) {
     Expand-Archive -LiteralPath $zip $Dir -Force
     Remove-Item -LiteralPath $zip
 }
-# ConvertTo-Json quotes the path and escapes its backslashes, which YAML reads too.
-$yaml = "predictors:`n  tiberius:`n    home: $(ConvertTo-Json $home_)`n"
-[IO.File]::WriteAllText("$Dir\local.yaml", $yaml)  # UTF-8 without a byte order mark
 
 # Its code runs from the folder, but it looks up its own version as a package.
 & $uv pip install --python $py --no-deps $home_; Check 'Installing Tiberius'
@@ -73,4 +76,7 @@ $yaml = "predictors:`n  tiberius:`n    home: $(ConvertTo-Json $home_)`n"
 $env:PYTHONUTF8 = '1'
 & $py "$home_\tiberius.py" --help | Out-Null; Check 'Starting Tiberius'
 & $py -c "import tensorflow, bricks2marble, hidten, snakemake; print('TensorFlow', tensorflow.__version__)"; Check 'The test import'
+# Last, so that it only exists when everything above worked.
+[IO.File]::WriteAllText("$Dir\tiberius.txt", $home_)
+& $uv cache clean --quiet  # 3 GB that only a reinstall would use
 Write-Host "Installed in $Dir"

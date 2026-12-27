@@ -54,7 +54,6 @@ def check_seq_len(seq_len):
 sys.path.insert(0, str(Path(__file__).parent))
 import _memmodel  # noqa: E402
 
-MB_PER_BATCH_UNIT = _memmodel.MB_PER_BATCH_UNIT
 MEM_MARGIN_MB = _memmodel.MEM_MARGIN_MB
 MIN_GROUP_BASES = int(_memmodel.MIN_GROUP_MB * 1_000_000)
 
@@ -73,7 +72,8 @@ def longest_sequence_bases(fasta_path):
     return max(longest, current)
 
 
-def check_group_memory(fasta_path, mem_mb, batch_size, seq_len, advisory=True):
+def check_group_memory(fasta_path, mem_mb, batch_size, seq_len, advisory=True,
+                       native_windows=False):
     """Refuse a chunk whose longest sequence cannot fit the budget.
 
     This is the check that matters, and the load-time estimate in common.smk is
@@ -95,10 +95,11 @@ def check_group_memory(fasta_path, mem_mb, batch_size, seq_len, advisory=True):
         return
     longest = longest_sequence_bases(fasta_path)
     padded = (1 + (longest - 1) // seq_len) * seq_len if longest else 0
-    batch_term = (_memmodel.BASE_MB
-                  + batch_size * MB_PER_BATCH_UNIT * (seq_len / _memmodel.REFERENCE_SEQ_LEN)
+    base_mb, per_batch, _ = _memmodel.coefficients(native_windows)
+    batch_term = (base_mb
+                  + batch_size * per_batch * (seq_len / _memmodel.REFERENCE_SEQ_LEN)
                   + MEM_MARGIN_MB)
-    sequence_term = _memmodel.group_cost_mb(padded / 1_000_000.0)
+    sequence_term = _memmodel.group_cost_mb(padded / 1_000_000.0, native_windows)
     floor_mb = batch_term + sequence_term
     if floor_mb <= mem_mb:
         return
@@ -210,6 +211,8 @@ def resolve_entrypoint(tiberius_home=None, python=None):
     candidates = []
     if tiberius_home:
         candidates.append(Path(tiberius_home).expanduser() / "tiberius.py")
+    if os.environ.get("TIBERIUS_HOME"):  # set by windows/eukgene.ps1
+        candidates.append(Path(os.environ["TIBERIUS_HOME"]) / "tiberius.py")
     candidates.append(Path.home() / "Tiberius" / "tiberius.py")
 
     for candidate in candidates:
@@ -360,6 +363,7 @@ def main(snakemake):
         advisory=str(
             snakemake.config["hardware"].get("memory_check", "warn")
         ).lower() != "refuse",
+        native_windows=sys.platform == "win32",
     )
 
     env = dict(os.environ)

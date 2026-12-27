@@ -3,7 +3,7 @@
 name: Windows prediction
 on:
   push:
-    paths: ["windows/*", "workflow/rules/predict.smk", "workflow/scripts/*predict*", "workflow/envs/tiberius.yaml", "config/fork.yaml", ".github/workflows/windows-predict.yml"]
+    paths: ["windows/*", "workflow/rules/predict.smk", "workflow/rules/common.smk", "workflow/scripts/_memmodel.py", "workflow/scripts/*predict*", "workflow/envs/tiberius.yaml", "config/fork.yaml", ".github/workflows/windows-predict.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -34,7 +34,8 @@ jobs:
       - run: |
           curl.exe -sSf -o genome.fa "$env:GENOME"
           [IO.File]::WriteAllText("$pwd\samples.tsv", "sample`tspecies`tclade`tmodel_cfg`tgenome_mb`tfasta`nyeast`tS. cerevisiae`tFungi`tfungi`t0.23`tgenome.fa`n")
-          powershell -ExecutionPolicy Bypass -File windows\eukgene.ps1 --cores 4 --resources peak_mem=1 gpu=1 --config test_set=samples.tsv workdir=out -- out/yeast/final.gff3
+          'hardware: {gpu: false}' | Out-File -Encoding ascii my.yaml
+          powershell -ExecutionPolicy Bypass -File windows\eukgene.ps1 --configfile my.yaml --cores 4 --resources peak_mem=1 gpu=1 --config test_set=samples.tsv workdir=out -- out/yeast/final.gff3
           if ($LASTEXITCODE) { Get-Content out\yeast\logs\*; exit 1 }
       - run: Get-Content out\yeast\benchmark\predict_chunk*.tsv
       - uses: actions/upload-artifact@v4
