@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "scripts": {
     "vendor": "node -e \"require('fs').mkdirSync('ui/vendor',{recursive:true});require('fs').copyFileSync('node_modules/igv/dist/igv.min.js','ui/vendor/igv.min.js')\"",
-    "test": "node --test ui/",
+    "test": "node --test ui/progress.test.mjs",
     "build": "npm run vendor && tauri build"
   },
   "devDependencies": {

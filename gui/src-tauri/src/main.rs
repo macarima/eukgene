@@ -155,10 +155,11 @@ fn analyze(app: AppHandle, settings: Settings) -> Answer<()> {
     if dir.exists() && std::fs::read_to_string(&saved).ok().as_deref() != Some(&text) {
         return Err("exists".into());
     }
+    let new = !dir.exists();
     let work = dir.join("work").join(&settings.name);
     std::fs::create_dir_all(&work).map_err(|e| format!("write:{e}"))?;
     let (fasta, summary) = genome::prepare(&settings.genome, &dir.join("genome.fa"), &work.join("genome.fa.fai"))
-        .inspect_err(|_| { let _ = std::fs::remove_dir_all(&dir); })?;
+        .inspect_err(|_| if new { let _ = std::fs::remove_dir_all(&dir); })?;
     run::write_config(&settings, &fasta, summary.bases).map_err(|e| format!("write:{e}"))?;
     std::fs::write(&saved, text).map_err(|e| format!("write:{e}"))?;
 
@@ -206,6 +207,8 @@ fn open_analysis(state: State<App>, dir: PathBuf) -> Answer<Value> {
     let answer = json!({
         "settings": settings, "results": results, "dir": dir, "moved": moved,
         "reads": work.join("rna/aligned.bam.bai").is_file(),
+        "rna": std::fs::read(work.join("combine_summary.json")).ok()
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok()).filter(|v| v["rnaseq"] == true),
         "citations": std::fs::read_to_string(dir.join("citations.txt")).ok(),
     });
     *state.shown.lock().unwrap() = Some(settings);
