@@ -36,9 +36,25 @@ run gffread -g genome.fa -y pep.fa -w tx.fa -T -o ref.gtf ref.gff 2>/dev/null
 run gffcompare -r ref.gff -o cmp st.gtf 2>/dev/null
 sed -i '/^#/d' cmp.stats
 
-echo "red"
-mkdir -p red_in red_msk red_rpt; cp genome.fa red_in/
-run Red -gnm red_in -msk red_msk -rpt red_rpt > /dev/null
+echo "diamond"
+# `diamond makedb` stamps its own build into the database, so the database is
+# not comparable; the alignment table is. One thread, and the query order
+# fixed, because the table is written in the order the queries finish.
+run diamond makedb --in prot.fa -d prots --quiet
+# gffread writes '.' where a codon could not be translated, and diamond blastp
+# hangs forever on a residue it does not know -- no error, no timeout. The
+# pipeline sanitises for the same reason; see workflow/scripts/diamond.py.
+sed '/^>/!s/[^ACDEFGHIKLMNPQRSTVWYBJZUOX*-]/X/g' pep.fa > pep.dmd.fa
+run diamond blastp -q pep.dmd.fa -d prots -p 1 --quiet -o dmd.tsv \
+  --outfmt 6 qseqid sseqid pident length mismatch gapopen qstart qend sstart send evalue bitscore qlen slen
+sort -o dmd.tsv dmd.tsv
+rm -f prots.dmnd
+
+if [ -f "$BIN/Red$X" ]; then
+  echo "red"
+  mkdir -p red_in red_msk red_rpt; cp genome.fa red_in/
+  run Red -gnm red_in -msk red_msk -rpt red_rpt > /dev/null
+fi
 
 echo "fastp"
 run fastp -w 4 -2 -c -i R1.fq.gz -I R2.fq.gz -o t1.fq.gz -O t2.fq.gz -j pe.json -h pe.html 2>/dev/null

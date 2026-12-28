@@ -26,6 +26,24 @@ test("a continued run shows what was already done", () => {
   assert.deepEqual(Object.values(p.state), ["ok", "ok", "ok", "ok", "ok", "run", "wait"]);
 });
 
+test("proteins have a step only together with RNA-seq", () => {
+  assert.ok(!new Progress(false, false, true).steps.includes("protein"));
+  for (const rule of ["prot_align", "candidate_proteins", "diamond_db", "diamond_search"]) {
+    const p = new Progress(true, false, true);
+    p.line(`rule ${rule}:`);
+    assert.equal(p.state.protein, "run", rule);
+  }
+});
+
+test("with RNA-seq the prediction ends after both predictors", () => {
+  const p = new Progress(true, false);
+  p.line("rule predict_chunk:");
+  p.line("Finished jobid: 6 (Rule: predict_gather)");
+  assert.equal(p.state.predict, "run");
+  p.line("Finished jobid: 7 (Rule: predict_gather)");
+  assert.equal(p.state.predict, "ok");
+});
+
 test("every language has the same texts", () => {
   assert.deepEqual(Object.keys(TEXT.ko), Object.keys(TEXT.en));
 });

@@ -10,6 +10,7 @@ Keep the two in step: a tool added to an env file belongs here and there.
 | Tool | Licence | How it is used | Bundled |
 |---|---|---|---|
 | Tiberius 2.0 | MIT | forked; the prediction backbone | yes |
+| Vipsania 1.1.0 | MIT | second prediction, for runs that combine RNA-seq | no, installed from PyPI |
 | bricks2marble | MIT | Tiberius dependency (data structures, pre/postprocessing) | yes, transitively |
 | hidten | MIT | Tiberius dependency (differentiable HMM) | yes, transitively |
 | ONNX Runtime | MIT | CPU/GPU inference | yes |
@@ -24,7 +25,8 @@ Keep the two in step: a tool added to an env file belongs here and there.
 | gffread | MIT | protein extraction from GFF | yes |
 | compleasm | Apache-2.0 | completeness, clade calling | evaluation only |
 | OMArk | LGPL-3.0 | consistency and overprediction | evaluation only |
-| Red | Public domain + custom OSS terms | de novo repeat masking | yes, optional engine |
+| DIAMOND | GPL-3.0 | protein homology for the combine step, as a separate program | yes, in the app |
+| Red | none stated in its repository | de novo repeat masking | **not in the app**, see below |
 | igv.js | MIT | result viewing in the GUI (stage 4) | yes |
 
 ## Obligations this creates
@@ -35,18 +37,15 @@ Keep the two in step: a tool added to an env file belongs here and there.
   copyright line stay in the vendored sources. Do not relicense the forked files.
 * **LGPL-3.0 (OMArk)** — fine as a separately invoked program. It would only
   become awkward if statically linked into our own binary, which we do not do.
-* **GPL-3 tools** — none are currently bundled. AGAT was considered and is not in
-  the dependency set. If one is added, the build must ship the licence notice and
-  the matching source bundle. Everything here is public anyway, so this is a
-  packaging checklist item rather than a constraint.
-  * **Watch item: DIAMOND is GPL-3** (verified against its LICENSE file). It is
-    not a dependency today — protein hints come from miniprot — but Paludamentum's
-    protein-evidence path uses it, so adopting that path would put the first
-    copyleft tool in the bundle. Permitted under the all-public policy; it just
-    moves the notice-and-source obligation from hypothetical to real. Decide
-    deliberately rather than inheriting it by porting a pipeline.
-* **Red** — public domain for the algorithm with custom terms on the
-  distribution; re-check the terms before bundling the binary in a release.
+* **GPL-3 (DIAMOND)** — chosen by macarima on 2026-12-28 for species without a
+  close model organism. It runs as a separate program, so our code stays MIT.
+  Every release that contains `diamond.exe` must also carry, at the same place:
+  * the GPL-3 text (`licenses/DIAMOND-GPL-3.0.txt`, shipped in the installer),
+  * the source it was built from, with our patches and build scripts.
+* **Red** — its repository has no licence file and no licence notice in the
+  sources (checked 2026-12-28 at the pinned commit), so we have no permission to
+  redistribute it. The app does not offer masking and leaves `Red.exe` out. Ask
+  the author before shipping it.
 * **Repeat libraries are not bundled.** RepeatMasker's licence (OSL) and Dfam
   distribution do not apply, because masking uses Red de novo or a FASTA the user
   masked themselves.
@@ -81,3 +80,15 @@ Three details that change what you would actually have to do:
   MIT/BRAKER4 despite the name — the prefix is not a licence signal.
 * **Masking does not conflict.** Upstream does not assume masking either, so our
   masking-off default needs no reconciliation with anything borrowed here.
+
+## Paludamentum selection models and fixtures (Artistic-1.0)
+
+`resources/combiner/*.json` and `tests/data/combine/fixture_*.tsv` are upstream
+Paludamentum's own files, redistributed verbatim under Artistic-1.0, which
+allows verbatim copies that keep the notices. They are data (trees, thresholds,
+recorded probabilities), not source we build on, and the combiner itself is a
+reimplementation from the published specification -- see the "read, do not
+copy" entry above and `resources/combiner/README.md`.
+
+Upstream: https://github.com/Gaius-Augustus/Paludamentum, `conf/` and
+`tests/data/combine_classifier/`. Authors: Lars Gabriel, Katharina J. Hoff.

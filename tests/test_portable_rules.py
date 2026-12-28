@@ -88,13 +88,15 @@ def snakemake(table, work, targets, *config):
     assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-6000:]
 
 
-TOOLS = ["snakemake", "minimap2", "samtools", "miniprot", "stringtie", "Red", "fastp"]
+TOOLS = ["snakemake", "minimap2", "samtools", "miniprot", "stringtie", "fastp"]
 
 
 @pytest.mark.skipif(any(shutil.which(t) is None for t in TOOLS), reason=f"needs {TOOLS}")
 def test_every_tool_reports_a_version():
     import record_versions
     for name, (argv, pattern) in record_versions.PROBES.items():
+        if name == "red" and not shutil.which("Red"):  # not in the CI builds: no licence
+            continue
         assert record_versions.probe_command(argv, pattern) != record_versions.UNKNOWN, name
 
 
@@ -112,7 +114,10 @@ def test_evidence_rules_end_to_end(tmp_path):
     work = data / "results"
     toy = work / "toy"
     targets = [toy / "rna" / "aligned.bam", toy / "prot" / "miniprot.gff",
-               toy / "rna" / "introns.tsv", toy / "mask" / "status.txt"]
+               toy / "rna" / "introns.tsv"]
+    masked = toy / "mask" / "status.txt"
+    if shutil.which("Red"):
+        targets.append(masked)
     snakemake(table, work, targets)
     count = subprocess.run(["samtools", "view", "-c", "-F", "2308", str(targets[0])],
                            capture_output=True, text=True, check=True)
@@ -120,10 +125,11 @@ def test_evidence_rules_end_to_end(tmp_path):
     assert (targets[0].parent / "aligned.bam.bai").exists()
     assert "\tmRNA\t" in targets[1].read_text()
     assert len(targets[2].read_text().splitlines()) > 100
-    assert targets[3].read_text().startswith("masked-by-red"), targets[3].read_text()
+    if masked in targets:
+        assert masked.read_text().startswith("masked-by-red"), masked.read_text()
     assert b"\r" not in targets[2].read_bytes()
     # The resource model is fitted to max_rss, so it has to count child processes here too.
-    bench = (toy / "benchmark" / "rna_align.tsv").read_text(encoding="utf-8")
+    bench = next((toy / "benchmark").glob("rna_align_[0-9]*.tsv")).read_text(encoding="utf-8")
     print(bench)
     head, row = (line.split("\t") for line in bench.splitlines()[:2])
     assert float(dict(zip(head, row))["max_rss"]) > 50, bench
@@ -136,7 +142,7 @@ def test_evidence_rules_end_to_end(tmp_path):
     )
     rna = work / "short" / "rna"
     snakemake(table, work, [rna / "aligned.bam"], "rna={read_type: short}")
-    report = json.loads((rna / "fastp.json").read_text(encoding="utf-8"))
+    report = json.loads((rna / "fastp.pair1.json").read_text(encoding="utf-8"))
     assert report["adapter_cutting"]["adapter_trimmed_reads"] > 10000
     count = subprocess.run(["samtools", "view", "-c", "-f", "2", str(rna / "aligned.bam")],
                            capture_output=True, text=True, check=True)

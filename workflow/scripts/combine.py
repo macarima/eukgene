@@ -1,71 +1,338 @@
-"""combine — Tier 1 selection over candidate gene structures.
+"""combine — tier 1: choose the gene structures, using the learned selector.
 
-STAGE 1 BEHAVIOUR: pass-through. With one predictor and no evidence tracks there
-is nothing to select between, so the single prediction becomes `final.gff3`
-unchanged. The real selector — a learned classifier over candidate structures,
-not a weighted rule set — is stage 3; see docs/roadmap.md.
+WITHOUT RNA-SEQ this copies the single prediction through unchanged, byte for
+byte, because there is nothing to select between.
 
-Pass-through is written out rather than symlinked so that `final.gff3` is a real
-file for every downstream consumer, and so a later implementation changes this
-script's behaviour without changing the DAG's shape.
+WITH RNA-SEQ the candidate pool is Tiberius's prediction plus the coding
+structures read off the assembled transcripts, every candidate is described by
+upstream's feature vector (_combine_core), and a 400-tree model scores
+P(this structure is exactly a reference CDS). Per locus the best candidate
+becomes the gene above the model's locus threshold and the rest become isoforms
+above its isoform threshold.
 
-It REFUSES to pass through when there is actually something to combine: more
-than one prediction, or evidence tracks present. Silently emitting one of
-several candidates as "final" would produce a plausible file and a wrong answer,
-and the evaluation downstream could not tell the difference.
+PROTEIN EVIDENCE
+----------------
+With `combine.protein_evidence: diamond` and proteins in the sample table, the
+23 protein and DIAMOND features are computed and the released model runs on the
+vector it was trained on. Without them the same model runs with that group NaN,
+which is the one combination no released model covers
+(resources/combiner/README.md), at a measured price: on upstream's own
+300-candidate fixture for our regression genome, 166 loci become 157, and the
+157 keep the same primary structure. So the price is genes that never open
+rather than wrong genes, and the protein path buys them back.
+
+Protein evidence needs the reads to have an effect, which is worth stating
+plainly. Without RNA-seq there is no second candidate source, so every locus
+holds exactly one structure and the selector could only ever drop it, never
+improve it. Upstream does not put miniprot's own models in the candidate pool
+-- they are the reference the mp_match feature compares against -- and giving
+them a tool slot of their own is the open question in docs/roadmap.md. So a
+protein-only run passes the prediction through and says so.
+
+The thresholds stay at the model's own values. Lowering the locus threshold
+recovers most of those loci, but nothing in that fixture says whether what it
+recovers is right, and a threshold tuned against agreement rather than against a
+reference would be tuned to reproduce a run we do not have.
 """
+import json
 import shutil
 import sys
+from collections import Counter
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _combine_core as core  # noqa: E402
 
-def resolve_inputs(inputs):
-    """(predictions, extras) from Snakemake's input object."""
-    predictions = inputs.get("predictions")
-    if predictions is None:
-        predictions = []
-    elif isinstance(predictions, (str, Path)):
-        predictions = [predictions]
-    else:
-        predictions = list(predictions)
-    extras = [k for k in ("transcripts", "hints") if inputs.get(k)]
-    return predictions, extras
+SUPPORT_KINDS = ("full", "partial", "none", "single_exon")
 
 
-def check_passthrough_is_honest(predictions, extras):
-    if len(predictions) > 1:
-        raise SystemExit(
-            f"combine received {len(predictions)} predictions "
-            f"({', '.join(str(p) for p in predictions)}) but the stage 1 "
-            f"implementation is pass-through and cannot select between them. "
-            f"Emitting one as final.gff3 would look like a combined result and "
-            f"would not be one. Restrict predictors to a single entry, or "
-            f"implement the tier 1 selector (docs/roadmap.md).")
-    if extras:
-        raise SystemExit(
-            f"combine received evidence ({', '.join(extras)}) that the stage 1 "
-            f"pass-through ignores. Dropping it silently would make an ab initio "
-            f"prediction indistinguishable from an evidence-guided one in every "
-            f"downstream metric. Implement the tier 1 selector, or run without "
-            f"evidence.")
+def support_of(structure):
+    """How much of a gene's intron structure the reads confirm, for the report.
+
+    A single-exon gene gets its own value rather than "none": it has no junction
+    to confirm, and calling that unsupported would read as a defect.
+    """
+    if not structure["n_introns"]:
+        return "single_exon"
+    fraction = structure["rna_frac"]
+    if fraction == "" or fraction is None:
+        return "none"
+    return "full" if fraction >= 1.0 else ("partial" if fraction > 0 else "none")
+
+
+def origin_of(structure, locus_tools):
+    """Where the chosen structure came from, in terms a user can act on.
+
+    The names used to say "rnaseq", because the pool was Tiberius plus the
+    transcript ORFs and nothing else could propose a gene. Vipsania can, so
+    a gene credited to RNA-seq may be one no read ever touched. The names are
+    now about agreement, and the tools themselves are listed beside them.
+    """
+    tools = structure["tools"]
+    if "tiberius" in tools and len(tools) > 1:
+        return "agreed"                  # tiberius and another tool, exactly
+    if "tiberius" in tools:
+        return "tiberius"
+    return "replaced" if "tiberius" in locus_tools else "added"
+
+
+def phases(segments, strand):
+    out, done = {}, 0
+    for span in (segments if strand == "+" else reversed(segments)):
+        out[span] = str(-done % 3)
+        done += span[1] - span[0] + 1
+    return out
+
+
+def gff3_for_locus(members, gene_id):
+    """GFF3 lines for one locus: its primary transcript and any isoforms."""
+    kept = [s for s in members if s["keep"]]
+    if not kept:
+        return []
+    contig, strand = kept[0]["contig"], kept[0]["strand"]
+    lo = min(s["segs"][0][0] for s in kept)
+    hi = max(s["segs"][-1][1] for s in kept)
+    locus_tools = set().union(*(s["tools"] for s in members))
+    primary = kept[0]
+    gene_attrs = (f"ID={gene_id};origin={origin_of(primary, locus_tools)};"
+                  f"tools={','.join(sorted(primary['tools']))};"
+                  f"rna_support={support_of(primary)};p={primary['p']:.4f}")
+    lines = [f"{contig}\teukgene\tgene\t{lo}\t{hi}\t.\t{strand}\t.\t{gene_attrs}"]
+    for n, structure in enumerate(kept, 1):
+        mrna = f"{gene_id}.t{n}"
+        sources = ",".join(sorted(m["orig_id"] for m in structure["members"]))
+        attrs = (f"ID={mrna};Parent={gene_id};"
+                 f"origin={origin_of(structure, locus_tools)};"
+                 f"rna_support={support_of(structure)};p={structure['p']:.4f};"
+                 f"tools={','.join(sorted(structure['tools']))};source_id={sources}")
+        segs = structure["segs"]
+        lines.append(f"{contig}\teukgene\tmRNA\t{segs[0][0]}\t{segs[-1][1]}\t.\t"
+                     f"{strand}\t.\t{attrs}")
+        phase = phases(segs, strand)
+        for i, (start, end) in enumerate(segs, 1):
+            lines.append(f"{contig}\teukgene\texon\t{start}\t{end}\t.\t{strand}\t.\t"
+                         f"ID={mrna}.exon{i};Parent={mrna}")
+            lines.append(f"{contig}\teukgene\tCDS\t{start}\t{end}\t.\t{strand}\t"
+                         f"{phase[start, end]}\tID={mrna}.cds{i};Parent={mrna}")
+    return lines
+
+
+def write_gff3(structures, path):
+    """Write the selected genes, ordered by position. Returns the summary counts."""
+    loci = core.by_cluster(structures)
+    blocks, counts = [], Counter()
+    for members in loci.values():
+        kept = [s for s in members if s["keep"]]
+        if not kept:
+            continue
+        kept.sort(key=lambda s: -s["p"])
+        primary = kept[0]
+        locus_tools = set().union(*(s["tools"] for s in members))
+        counts[origin_of(primary, locus_tools)] += 1
+        counts["support_" + support_of(primary)] += 1
+        counts["isoforms"] += len(kept) - 1
+        blocks.append((primary["contig"], primary["segs"][0][0], members))
+
+    blocks.sort(key=lambda b: (b[0], b[1]))
+    with open(path, "w", encoding="utf-8", newline="\n") as out:
+        out.write("##gff-version 3\n")
+        for n, (_, _, members) in enumerate(blocks, 1):
+            lines = gff3_for_locus(sorted([s for s in members if s["keep"]],
+                                          key=lambda s: -s["p"]) +
+                                   [s for s in members if not s["keep"]], f"g{n}")
+            out.write("\n".join(lines) + "\n")
+    counts["genes"] = len(blocks)
+    return counts
+
+
+def summary(rnaseq, counts, candidates=0, loci=0):
+    """The run report the GUI reads. Keys stay stable across both modes."""
+    return {
+        "rnaseq": rnaseq,
+        "genes_total": counts.get("genes", 0),
+        "genes_kept": counts.get("tiberius", 0) + counts.get("agreed", 0),
+        "genes_agreed": counts.get("agreed", 0),
+        "genes_replaced": counts.get("replaced", 0),
+        "genes_added": counts.get("added", 0),
+        "isoforms": counts.get("isoforms", 0),
+        "candidates": candidates,
+        "loci": loci,
+        "support": {kind: counts.get("support_" + kind, 0) for kind in SUPPORT_KINDS}
+                   if rnaseq else None,
+    }
+
+
+def count_genes(path):
+    return sum(line.split("\t")[2:3] == ["gene"]
+               for line in Path(path).read_text(encoding="utf-8").splitlines())
+
+
+# The classifier's candidate slots, and the predictor each one is fed from.
+# The names are the model's, not ours: `by_tiberius`, `by_vipsania`,
+# `by_drusilla` and `by_td2` are features it splits on, so a predictor may only
+# occupy the slot it was trained in. Anything not listed here has no slot, and
+# the run is refused rather than quietly scored as a tool that disagrees.
+PREDICTOR_SLOTS = {"tiberius": "tiberius", "vipsania": "vipsania"}
+
+
+def check_inputs(predictions, predictors):
     if not predictions:
         raise SystemExit("combine received no predictions at all.")
+    if len(predictions) != len(predictors):
+        raise SystemExit(
+            f"combine got {len(predictions)} predictions for "
+            f"{len(predictors)} active predictors. The two lists are zipped "
+            f"into candidate slots, so a mismatch would label a geneset as "
+            f"another tool's.")
+    unknown = [p for p in predictors if p not in PREDICTOR_SLOTS]
+    if unknown:
+        raise SystemExit(
+            f"no candidate slot for {unknown}. The selector reads `by_<tool>` "
+            f"features, so a predictor without a slot of its own cannot be "
+            f"passed off as one that has one -- the model would read it as a "
+            f"different tool's opinion. See docs/roadmap.md.")
+
+
+def _threshold(value, fallback):
+    """A threshold from config, falling back to the classifier's own.
+
+    `--config combine={t_locus: null}` arrives as the STRING "null", which is
+    truthy, so a plain `value or fallback` passed it to float() and the run died
+    after the alignment rather than at parse time. Anyone overriding a threshold
+    from the command line hits that.
+    """
+    if value is None or str(value).strip().lower() in ("", "null", "none", "~"):
+        return float(fallback)
+    return float(value)
+
+
+def protein_evidence(inputs, params):
+    """(hints, diamond tables) for `describe_protein`, or (None, None).
+
+    A table is keyed by tool name, because a hit belongs to the transcript that
+    was searched: `diamond_tools` names them in the order the paths came in.
+    """
+    hints = None
+    if inputs.get("hints"):
+        hints = core.read_protein_hints([inputs.hints])
+        introns, starts, stops, _ = hints
+        print(f"protein hints: {len(introns)} introns, {len(starts)} start and "
+              f"{len(stops)} stop positions from miniprot", file=sys.stderr)
+    tables = None
+    paths = inputs.get("diamond")
+    if paths:
+        paths = [paths] if isinstance(paths, str) else list(paths)
+        tools = list(getattr(params, "diamond_tools", None) or [])
+        if len(tools) != len(paths):
+            raise SystemExit(
+                f"combine got {len(paths)} DIAMOND tables for {len(tools)} tool "
+                f"names. The table has to be matched to the geneset it was "
+                f"built from, or its hits reach the wrong candidates.")
+        tables = {tool: core.read_diamond(path) for tool, path in zip(tools, paths)}
+    return hints, tables
 
 
 def main(snakemake):
-    predictions, extras = resolve_inputs(snakemake.input)
-    check_passthrough_is_honest(predictions, extras)
-
-    source = Path(predictions[0])
+    inputs, params = snakemake.input, snakemake.params
+    predictions = list(inputs.predictions) if not isinstance(inputs.predictions, str) \
+        else [inputs.predictions]
+    predictors = list(getattr(params, "predictors", None) or ["tiberius"])
+    check_inputs(predictions, predictors)
     target = Path(snakemake.output.gff)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(source, target)
+    options = dict(snakemake.config["combine"])
 
-    print(f"stage 1 pass-through: {source} -> {target}", file=sys.stderr)
+    transcripts = inputs.get("transcripts")
+    if transcripts and not getattr(params, "enabled", True):
+        print("combine: combine.enabled is false, so the selector's verdict is "
+              "withheld and the prediction passes through. The RNA-seq and "
+              "protein evidence was still computed. See the comment on "
+              "combine.enabled in config.yaml for the measurement behind the "
+              "default.", file=sys.stderr)
+        transcripts = None
+    if not transcripts:
+        if inputs.get("hints") or inputs.get("diamond"):
+            print("combine: protein evidence was given but there are no reads, "
+                  "so every locus holds one candidate and the selector could "
+                  "only drop it. The prediction passes through unchanged; see "
+                  "this script's docstring.", file=sys.stderr)
+        shutil.copyfile(predictions[0], target)
+        genes = count_genes(target)
+        result = summary(False, Counter(genes=genes, tiberius=genes))
+    else:
+        clf = core.load_classifier(options["classifier"])
+        pool = core.build_pool(
+            [(PREDICTOR_SLOTS[tool], path)
+             for tool, path in zip(predictors, predictions)]
+            + [("td2", inputs.transcript_orfs)])
+        if not pool:
+            raise SystemExit(
+                "the candidate pool is empty: neither the prediction nor the "
+                "transcripts held a coding structure. An empty final.gff3 would "
+                "reach the evaluation as an accuracy of zero with no reason "
+                "given.")
+        structures = core.describe(
+            pool,
+            intron_support=core.read_intron_support(inputs.hints_rna),
+            coverage=core.read_coverage(inputs.coverage, int(options["min_depth"])),
+            # Short-read assemblies are not single molecules, so only a
+            # long-read assembly is treated as full-length transcripts.
+            chains=core.read_chains([transcripts]) if params.long_reads else None,
+            min_mult=int(options["min_mult"]),
+        )
+        hints, tables = protein_evidence(inputs, params)
+        matched = core.describe_protein(
+            structures, hints=hints, diamond=tables,
+            miniprot_keys=core.miniprot_keys(inputs.hints) if hints else None)
+        for tool, (searched, hit) in sorted(matched.items()):
+            print(f"DIAMOND {tool}: {hit}/{searched} transcripts have a hit "
+                  f"({hit / max(searched, 1):.1%})", file=sys.stderr)
+        if tables and not any(hit for _, hit in matched.values()):
+            print("WARNING: not one DIAMOND query id matched a candidate "
+                  "transcript id. The table is being joined on the transcript "
+                  "ids of the geneset it was built from; check the FASTA "
+                  "headers against the GFF.", file=sys.stderr)
+
+        groups = core.by_cluster(structures)
+        vectors = core.features(structures, groups)
+        unexpected = core.required_features(clf)
+        if unexpected:
+            raise SystemExit(
+                f"the classifier needs features this pipeline does not compute: "
+                f"{unexpected}. That means the model and the feature code have "
+                f"drifted apart, and a NaN there would be scored as a real "
+                f"value rather than as missing evidence.")
+        state = ("present" if tables else
+                 "absent (expect about 5% fewer loci than an "
+                 "evidence-complete run)")
+        print(f"selector: {Path(options['classifier']).name}, "
+              f"{len(clf['features'])} features, {len(pool)} candidates in "
+              f"{len(groups)} loci; protein evidence {state}", file=sys.stderr)
+        probabilities = core.predict(clf, vectors)
+        if params.long_reads:
+            probabilities = [core.chain_adjust(p, s["chain_support"])
+                             for p, s in zip(probabilities, structures)]
+        rescue = options.get("rescue_rna") or {}
+        introns = rescue.get("introns")
+        prot = options.get("rescue_protein") or {}
+        dmd = options.get("rescue_diamond") or {}
+        core.select(structures, probabilities,
+                    t_locus=_threshold(options.get("t_locus"), clf["t_locus"]),
+                    t_iso=_threshold(options.get("t_iso"), clf["t_iso"]),
+                    rescue=None if introns is None else
+                    (int(introns), float(rescue["cov"]), float(rescue["p"])),
+                    protein_rescue=None if not (hints and prot.get("cov")) else
+                    (float(prot["cov"]), float(prot["intron_frac"])),
+                    diamond_rescue=None if not (tables and dmd.get("cov")) else
+                    (float(dmd["cov"]), int(dmd["taxa"]), float(dmd["p"])))
+        counts = write_gff3(structures, target)
+        result = summary(True, counts, candidates=len(pool), loci=len(groups))
+
+    Path(snakemake.output.summary).write_text(
+        json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    print(f"combine: {json.dumps(result)}", file=sys.stderr)
 
 
 if "snakemake" in globals():
-    sys.path.insert(0, str(Path(__file__).parent))
     import _log  # noqa: E402
 
     _restore = _log.tee_stderr(snakemake)  # noqa: F821

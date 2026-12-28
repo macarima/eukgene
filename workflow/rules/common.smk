@@ -48,7 +48,7 @@ SAMPLES = list(SAMPLE_TABLE)
 # Which gene finders this run produces output for. One is the ordinary case.
 PREDICTORS = list(config["predictors"]["active"])
 
-IMPLEMENTED_PREDICTORS = {"tiberius"}
+IMPLEMENTED_PREDICTORS = {"tiberius", "vipsania"}
 _unimplemented = set(PREDICTORS) - IMPLEMENTED_PREDICTORS
 if _unimplemented:
     raise WorkflowError(
@@ -187,12 +187,37 @@ def genome(wildcards):
     return WORK / wildcards.sample / "genome.fa"
 
 
+def vipsania_model(sample):
+    """Vipsania's clade model for a sample.
+
+    NOT the Tiberius model name. The two name their models differently --
+    `mammalia_nosofttmasking_v2` means nothing to Vipsania -- and Vipsania
+    resolves a clade name to a model id itself, so the sample's clade is what
+    gets passed. `predictors.vipsania.model` overrides it; an unknown name is
+    reported by Vipsania, which is the only thing that knows the current list.
+    """
+    configured = (config["predictors"].get("vipsania") or {}).get("model")
+    if configured and str(configured).lower() != "auto":
+        return str(configured)
+    clade = str(SAMPLE_TABLE[sample].get("clade") or "").strip()
+    if not clade:
+        raise WorkflowError(
+            f"sample {sample!r} has no clade, and predictors.vipsania.model is "
+            f"not set. Vipsania selects its weights by clade, so one of the two "
+            f"has to say which."
+        )
+    return clade.lower()
+
+
 def model_cfg(wildcards):
-    """Resolve the Tiberius model config for a sample, consistently with masking.
+    """Resolve the model for a sample, consistently with masking.
 
     'auto' defers to clade-router; otherwise the test set pins it so that
     baseline reproduction uses exactly the model the published numbers used.
+    Vipsania has its own naming and its own resolution; see vipsania_model.
     """
+    if getattr(wildcards, "predictor", None) == "vipsania":
+        return vipsania_model(wildcards.sample)
     if wildcards.sample in RESOLVED_MODELS:
         return RESOLVED_MODELS[wildcards.sample]
     return None  # clade-router output is read at runtime
@@ -389,6 +414,15 @@ MEM_MODEL = {
     "predict_chunk":  {"base_mb": 22000, "per_gb_mb": 0},
     "predict_gather": {"base_mb": 1000, "per_gb_mb": 500},
     "combine":        {"base_mb": 1000, "per_gb_mb": 500},
+    # Holds the junction table and the depth runs, both proportional to the
+    # transcribed part of the genome rather than to the genome.
+    "rna_evidence":   {"base_mb": 1000, "per_gb_mb": 2000},
+    "transcript_orfs": {"base_mb": 1000, "per_gb_mb": 1000},
+    "candidate_proteins": {"base_mb": 1000, "per_gb_mb": 500},
+    # Both follow the protein database, not the genome, and the database is the
+    # user's: a clade partition is far larger than a related species.
+    "diamond_db":     {"base_mb": 2000, "per_gb_mb": 4000},
+    "diamond_search": {"base_mb": 4000, "per_gb_mb": 4000},
     "compleasm_protein": {"base_mb": 4000, "per_gb_mb": 0},
     "compleasm_genome":  {"base_mb": 4000, "per_gb_mb": 0},
     "omark":          {"base_mb": 4000, "per_gb_mb": 0},
@@ -791,12 +825,85 @@ PEAK_RULES = ["rna_align", "predict_chunk"]
 RNA_PRESETS = {"long": "splice", "short": "splice:sr"}
 
 
+# Nothing sequences cDNA at 300 bp: Illumina runs stop at 300 and a Nanopore or
+# PacBio cDNA read is thousands. So the gap between the two is wide enough that
+# a median read length separates them without a judgement call.
+SHORT_READ_MAX_BP = 300
+READ_SAMPLE_RECORDS = 1000
+
+
+def _measure_read_length(path, records=READ_SAMPLE_RECORDS):
+    """Median length over the first `records` reads, or None if unreadable.
+
+    Only the head of the file is read, so a gzipped run costs a few kilobytes.
+    """
+    import gzip
+    import statistics
+    opener = gzip.open if str(path).endswith(".gz") else open
+    lengths = []
+    try:
+        with opener(path, "rt", errors="replace") as handle:
+            for i, line in enumerate(handle):
+                if i % 4 == 1:
+                    lengths.append(len(line.rstrip("\n")))
+                    if len(lengths) >= records:
+                        break
+    except OSError:
+        return None
+    return statistics.median(lengths) if lengths else None
+
+
+def _detect_read_type():
+    """long | short from the reads themselves, announced in the log.
+
+    This is a guess, so it says it made one. It exists because the wrong value
+    here does not fail: `minimap2 -ax splice` is the LONG-read preset, and on
+    100 bp Illumina reads it maps nothing at all -- measured here, 68 million
+    reads and 0.00% mapped, which reaches the combiner as a run with no RNA
+    evidence rather than as an error.
+    """
+    for sample in SAMPLES:
+        reads = split_list(SAMPLE_TABLE[sample].get("rnaseq"))
+        for path in reads:
+            length = _measure_read_length(path)
+            if length is None:
+                continue
+            kind = "short" if length <= SHORT_READ_MAX_BP else "long"
+            print(f"rna.read_type: auto -> {kind} (median {length:.0f} bp over "
+                  f"the first {READ_SAMPLE_RECORDS} reads of "
+                  f"{Path(path).name}). Set rna.read_type to override.",
+                  file=sys.stderr)
+            return kind
+    print("rna.read_type: auto, but no read file could be measured; assuming "
+          "short, which is the usual case. Set rna.read_type to override.",
+          file=sys.stderr)
+    return "short"
+
+
+def _resolve_read_type():
+    """The value RESOLVED_READ_TYPE holds; "short" when nothing needs deciding.
+
+    A function rather than an expression at module level: Snakemake execs this
+    file with separate globals and locals, so a comprehension written out here
+    cannot see the names defined above it.
+    """
+    if str(config.get("rna", {}).get("read_type", "auto")).lower() != "auto":
+        return "short"
+    for sample in SAMPLES:
+        if has_rnaseq(sample):
+            return _detect_read_type()
+    return "short"
+
+
 def rna_read_type():
     """long | short. Decides the minimap2 preset AND StringTie's -L together."""
-    value = str(config.get("rna", {}).get("read_type", "long")).lower()
+    value = str(config.get("rna", {}).get("read_type", "auto")).lower()
+    if value == "auto":
+        return RESOLVED_READ_TYPE
     if value not in RNA_PRESETS:
         raise WorkflowError(
-            f"rna.read_type is {value!r}; expected one of {sorted(RNA_PRESETS)}."
+            f"rna.read_type is {value!r}; expected auto or one of "
+            f"{sorted(RNA_PRESETS)}."
         )
     return value
 
@@ -818,6 +925,13 @@ def rna_is_paired(sample, reads):
         raise WorkflowError(
             f"rna.paired is {value!r}; expected true, false or auto."
         )
+    # Exactly two short-read files, and no wider. Parity cannot tell two pairs
+    # from four single-end runs, and several single-end runs for one sample is
+    # ordinary, not unusual -- the single-end path exists because of it. The
+    # wrong guess is the expensive direction: fastp would pair run 1 with run 2
+    # as mates and minimap2 would then drop every read past the shortest file's
+    # length, with no error at all. More than one pair is supported, but it has
+    # to be stated with rna.paired: true rather than counted.
     return rna_read_type() == "short" and len(reads) == 2
 
 
@@ -943,13 +1057,16 @@ def active_rules():
     """
     rules = ["predict_chunk", "predict_gather", "combine", "split_genome"]
     if any(has_rnaseq(s) for s in SAMPLES):
-        rules += ["rna_align", "rna_assemble"]
+        rules += ["rna_align", "rna_assemble", "rna_evidence", "transcript_orfs"]
     if any(has_proteins(s) for s in SAMPLES):
         rules.append("prot_align")
+    if any(protein_evidence_on(s) for s in SAMPLES):
+        rules += ["diamond_db", "diamond_search", "candidate_proteins"]
     if config["mask"]["enabled"] and config["mask"]["engine"] == "red":
         rules.append("mask_red")
+    rules.append("extract_proteins")   # gffread, also on the annotation-only path
     if config["evaluate"]["gffcompare"]:
-        rules += ["gffcompare", "prepare_reference", "extract_proteins"]
+        rules += ["gffcompare", "prepare_reference"]
     if config["evaluate"]["compleasm"]:
         rules.append("compleasm")
     if config["evaluate"]["omark"]:
@@ -986,12 +1103,35 @@ def validate_mask_model_pairing():
 RESOLVED_MODELS = validate_mask_model_pairing()
 
 
+
 def has_rnaseq(sample):
     return bool(SAMPLE_TABLE[sample].get("rnaseq"))
 
 
+import _reads  # noqa: E402  (workflow/scripts is on the path, see the top)
+
+
+def split_list(value):
+    """A sample-table cell holding several paths, separated as the reads are."""
+    return _reads.split_reads(value)
+
+
 def has_proteins(sample):
     return bool(SAMPLE_TABLE[sample].get("proteins"))
+
+
+def protein_evidence_on(sample):
+    """Whether the DIAMOND side of the protein evidence runs for this sample.
+
+    Two conditions, and both are deliberate: proteins in the sample table, and
+    `combine.protein_evidence` set to diamond. The setting exists because
+    DIAMOND is GPL-3 and the first copyleft tool in the bundle, so a run that
+    pulls it in says so rather than acquiring it by having a column filled.
+    miniprot hints follow the column alone; they were always part of the
+    protein input.
+    """
+    mode = str(config.get("combine", {}).get("protein_evidence", "none")).lower()
+    return has_proteins(sample) and mode == "diamond"
 
 
 def tools_that_ran():
@@ -1016,6 +1156,103 @@ def tools_that_ran():
     return sorted(names)
 
 
+def combine_enabled(sample=None):
+    """Whether the selector decides final.gff3, or the prediction passes through.
+
+    `auto`, the default, means on for a sample that has RNA-seq and off for one
+    that does not: measured on three genomes in three clades, the selector never
+    loses exon F1 against the prediction alone and always matches the most
+    transcripts exactly, and all of that is with reads (docs/combine.md). With
+    no reads two of the four candidate slots are empty, which is the
+    configuration that deleted 880 correct genes on the regression genome.
+
+    true and false override the measurement in either direction. With no sample
+    named, `auto` answers for the run: true when any sample has reads, which is
+    what the load-time checks need to know.
+    """
+    setting = (config.get("combine") or {}).get("enabled", "auto")
+    if isinstance(setting, str):
+        # `--config combine={enabled: false}` arrives as the STRING "false",
+        # which is truthy -- the same trap that made t_locus null a crash.
+        word = setting.strip().lower()
+        if word in {"false", "no", "off", "0", "null", "none", "~", ""}:
+            return False
+        if word in {"true", "yes", "on", "1"}:
+            return True
+        if word != "auto":
+            raise WorkflowError(
+                f"combine.enabled is {setting!r}; expected auto, true or false."
+            )
+        if sample is None:
+            return any(has_rnaseq(s) for s in SAMPLES)
+        return has_rnaseq(sample)
+    return bool(setting)
+
+
+def sample_predictors(sample):
+    """The candidate genesets built for this sample.
+
+    When the selector is off nothing reads past the first prediction -- the
+    others are not merged, not scored, not written anywhere -- so building them
+    would be hours of annotation for a file no rule opens. The backbone is kept
+    and the rest dropped, which is why `predictors.active` can list Vipsania by
+    default without charging a no-RNA-seq run for it.
+
+    Ask for `predict/<name>/prediction.gff3` directly to get one anyway.
+    """
+    if combine_enabled(sample) or len(PREDICTORS) < 2:
+        return list(PREDICTORS)
+    return list(PREDICTORS[:1])
+
+
+def validate_combine_pairing():
+    """The selector may only be switched on with a third candidate slot filled.
+
+    Measured on the regression genome: with `tiberius` and `td2` alone the
+    selector deleted 880 genes the prediction had exactly right, because the
+    model splits on `by_vipsania` and `by_drusilla` and reads an absent tool as
+    a tool that disagrees. Adding `vipsania` turns that into a gain. Switching
+    the selector on without it is therefore not a weaker configuration, it is a
+    worse annotation than not switching it on at all -- so this refuses rather
+    than warns. docs/combine.md has the table.
+    """
+    if not combine_enabled():
+        return
+    if "vipsania" in PREDICTORS:
+        return
+    raise WorkflowError(
+        "combine.enabled is true but predictors.active does not include "
+        "'vipsania'. With only the ab initio prediction and the transcript "
+        "ORFs, two of the selector's four candidate slots are empty and it "
+        "deletes genes the prediction had right -- 880 of them on the "
+        "regression genome, which is worse than leaving the selector off. Add "
+        "vipsania to predictors.active, or set combine.enabled to false. See "
+        "docs/combine.md."
+    )
+
+
+def log_combine_mode():
+    """Say once, at load, what the selector will do with each sample.
+
+    The default is `auto`, so the same configuration behaves differently per
+    sample. A run that quietly produced the ab initio annotation because a
+    samples.tsv cell was blank is the kind of thing nobody notices for a week.
+    """
+    setting = (config.get("combine") or {}).get("enabled", "auto")
+    if not (isinstance(setting, str) and setting.strip().lower() == "auto"):
+        return
+    on = [s for s in SAMPLES if combine_enabled(s)]
+    off = [s for s in SAMPLES if s not in on]
+    if on:
+        print(f"combine.enabled: auto -> on for {len(on)} sample(s) with "
+              f"RNA-seq: {', '.join(sorted(on))}", file=sys.stderr)
+    if off:
+        print(f"combine.enabled: auto -> off for {len(off)} sample(s) with no "
+              f"RNA-seq ({', '.join(sorted(off))}); each keeps the "
+              f"{PREDICTORS[0]} prediction unchanged, and the other predictors "
+              f"are not run for them", file=sys.stderr)
+
+
 def combine_inputs(wildcards):
     """Tier 1 inputs.
 
@@ -1027,14 +1264,47 @@ def combine_inputs(wildcards):
     out = {
         "predictions": [
             WORK / wildcards.sample / "predict" / p / "prediction.gff3"
-            for p in PREDICTORS
+            for p in sample_predictors(wildcards.sample)
         ]
     }
     if has_rnaseq(wildcards.sample):
         out["transcripts"] = WORK / wildcards.sample / "rna" / "stringtie.gtf"
+        # The selector reads read-level junction support and depth, and needs a
+        # second candidate source to have anything to select between.
+        out["transcript_orfs"] = WORK / wildcards.sample / "rna" / "transcript_orfs.gff3"
+        out["hints_rna"] = WORK / wildcards.sample / "rna" / "introns.hints.tsv"
+        out["coverage"] = WORK / wildcards.sample / "rna" / "coverage.bg"
+        out["fasta"] = genome(wildcards)
     if has_proteins(wildcards.sample):
         out["hints"] = WORK / wildcards.sample / "prot" / "miniprot.gff"
+        # miniprot's own models are a candidate geneset upstream searches too,
+        # and the feature that asks whether a structure matches one of them
+        # (mp_match) needs the alignments either way.
+    if protein_evidence_on(wildcards.sample):
+        tools = diamond_tools(wildcards.sample)
+        out["diamond"] = [WORK / wildcards.sample / "prot" / f"dmd.{t}.tsv"
+                          for t in tools]
     return out
+
+
+def diamond_tools(sample):
+    """Tool names of the DIAMOND tables, in the order combine_inputs lists them.
+
+    A params function rather than another input key: the names tell the
+    combiner which candidates a table belongs to, and an input dict turns every
+    value into a file to be built.
+    """
+    if not protein_evidence_on(sample):
+        return []
+    return (list(sample_predictors(sample))
+            + (["td2"] if has_rnaseq(sample) else []))
+
+
+# Resolved once at load rather than per job: the preset and StringTie's mode
+# have to agree, and a dry run should show which one the reads chose.
+RESOLVED_READ_TYPE = _resolve_read_type()
+validate_combine_pairing()
+log_combine_mode()
 
 
 # Resolved once rather than per job: nvidia-smi must not be shelled out to for

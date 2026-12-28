@@ -136,9 +136,9 @@ def write_introns(introns, path):
     return len(rows)
 
 
-def resolve_long_reads(config):
-    """Explicit, because guessing it wrong fails silently."""
-    read_type = str(config.get("rna", {}).get("read_type", "long")).lower()
+def resolve_long_reads(read_type):
+    """Taken from params, already resolved: rna.read_type may read `auto`."""
+    read_type = str(read_type).lower()
     if read_type not in ("long", "short"):
         raise SystemExit(
             f"rna.read_type is {read_type!r}; expected 'long' or 'short'.\n"
@@ -154,7 +154,7 @@ def main(snakemake):
     out_introns = Path(snakemake.output.introns)
     threads = int(snakemake.threads or 1)
 
-    long_reads = resolve_long_reads(snakemake.config)
+    long_reads = resolve_long_reads(snakemake.params.read_type)
     out_gtf.parent.mkdir(parents=True, exist_ok=True)
 
     command = build_command(bam, out_gtf, threads, long_reads)

@@ -86,3 +86,25 @@ def link_or_copy(src, dst):
             print(f"{how} not possible ({exc}); trying the next way", file=sys.stderr)
         else:
             return how
+
+
+def stream(cmd, log):
+    """Run one tool and yield its stdout line by line; stderr goes to `log`.
+
+    For tools whose output is too large to hold in memory -- a per-base depth
+    table over a whole genome -- and which we summarise as it arrives. Fails
+    like run() when the tool does, so a truncated stream can never be mistaken
+    for a complete one.
+    """
+    Path(log).parent.mkdir(parents=True, exist_ok=True)
+    argv = _resolve(cmd)
+    with open(log, "ab") as err:
+        proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=err)
+        try:
+            for line in proc.stdout:
+                yield line.decode("utf-8", "replace")
+        finally:
+            proc.stdout.close()
+            code = proc.wait()
+    if code != 0:
+        _fail(cmd, code, log)

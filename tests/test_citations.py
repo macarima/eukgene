@@ -117,13 +117,23 @@ def test_predictor_specific_entries_are_gated(registry):
     assert "vipsania" not in ec.used_tools(registry, rules)
 
 
-def test_vipsania_entry_is_marked_unverified(registry):
-    """Its author list is not confirmed, so it must not render as verified.
+def test_vipsania_entry_names_every_author(registry):
+    """Replaces the placeholder test that held this entry back as unverified.
 
-    This test is expected to be deleted once the preprint's author list is
-    fetched and the entry is corrected — not edited to match a guess.
+    The author list and the title were read off the preprint's own page at the
+    DOI. Both were wrong before: the title had been taken from the README's
+    one-line description rather than from the paper, and the authors were
+    "Krieg R, et al.", which drops four people from a citation that goes into
+    someone else's methods section.
     """
-    assert registry["vipsania"]["verified"] is False
+    entry = registry["vipsania"]
+    assert entry["verified"] is True
+    for surname in ("Krieg", "Becker", "Saenko", "Diehl", "Stanke"):
+        assert surname in entry["plain"], surname
+        assert surname in entry["bibtex"], surname
+    assert "et al" not in entry["plain"]
+    assert "others" not in entry["bibtex"]
+    assert "Unsupervised Deep Gene Finding" in entry["plain"]
 
 
 def test_recorded_version_keys_are_citation_keys():

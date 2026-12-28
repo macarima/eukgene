@@ -20,7 +20,8 @@ fieldset { border: 1px solid var(--line); border-radius: 6px; padding: 8px 16px 
 .field > input, .field > select { width: 100%; }
 .pick { display: flex; gap: 8px; } .pick input { flex: 1; min-width: 0; } .pick button { flex: none; }
 #reads-options label { display: block; margin-top: 6px; }
-#reads li { margin: 4px 0; } #reads button { padding: 0 8px; margin-left: 8px; }
+footer { max-width: 1000px; margin: 0 auto; padding: 0 24px 20px; } footer button { border: 0; padding: 0; color: var(--dim); font-size: 14px; text-decoration: underline; }
+.files li { margin: 4px 0; } .files button { padding: 0 8px; margin-left: 8px; }
 .hint { color: var(--dim); font-size: 14px; margin: 4px 0; } .warn { color: var(--warn); }
 #error { margin: 0; padding: 10px 24px; color: var(--bad); border-bottom: 1px solid var(--bad); white-space: pre-line; }
 #steps { list-style: none; padding: 0; } #steps li { padding: 3px 0; color: var(--dim); }

@@ -17,11 +17,14 @@ workdir: results
 # largely complementary. The structures here carry a predictor dimension so that
 # adding one is configuration, not surgery.
 #
-# `active` lists which predictors a run produces output for. One name is the
-# ordinary case; two is how a comparison or a combined run is set up.
+# `active` lists which predictors a run produces output for. Both are listed by
+# default because the selector needs a third candidate slot filled to be worth
+# switching on (see combine.enabled below). A sample with no RNA-seq runs only
+# the first name: with the selector off nothing would read the rest.
 predictors:
   active:
     - tiberius
+    - vipsania
 
   tiberius:
     # Model config name as understood by `tiberius.py --model_cfg`.
@@ -90,10 +93,27 @@ predictors:
     max_sequence_mb: null
 
   vipsania:
-    # NOT IMPLEMENTED in stage 1 — the key exists so the shape is right.
     # Model is chosen by clade name or model ID; 18 models, one of them a
-    # catch-all for eukaryotes in none of the named clades.
+    # catch-all for eukaryotes in none of the named clades. `auto` passes the
+    # sample's clade and lets Vipsania resolve it (fungi -> fh1kg88z); it
+    # downloads the weights on first use.
     model: auto
+    # Reads annotated at once. This is the memory knob, not batch_size: 200 kb
+    # held the peak to 4.75 GiB, and the default of 1,000,000,000 was killed by
+    # the kernel on a single 1.1 Mb contig in a 15 GB container.
+    group_limit: 200000
+    # Left null so the CPU path takes 1. A larger batch needs a GPU.
+    batch_size: null
+    # `-p`. NOT a thread count: upstream reads it as how far the HMM is
+    # parallelised and, left alone, picks a divisor of the state count near its
+    # square root. We used to send half the rule's threads, which is a different
+    # quantity. Measured on 0.5 Mb of Arabidopsis chromosome 1 on four cores:
+    # -p 2 151 s, -p 8 142 s, upstream's own choice 140 s, all byte-identical
+    # -- but -p 1 took 323 s and found 124 genes instead of 145. So this is not
+    # an output-invariant knob, and the old formula (half the rule's threads)
+    # made the annotation depend on the machine's core count: two cores got 1.
+    # Leave it null. Do not pass 1.
+    parallel: null
     # Vipsania is self-supervised: finetuning on the target genome needs only
     # the FASTA, no annotation and no evidence. Upstream recommends it and their
     # own table shows it helping in almost every clade. It needs a GPU, so it
@@ -107,14 +127,22 @@ predictors:
 # accelerator that is detected and used when present, never a requirement.
 #
 # See docs/hardware.md.
-# RNA-seq handling. read_type must agree with the aligner: rna_align uses
-# `minimap2 -ax splice`, minimap2's LONG-read spliced preset, and StringTie's -L
-# is its long-read mode. Set both together or neither works, and the failure is
-# a quietly worse assembly rather than an error. Short-read accuracy through
-# minimap2 has not been measured here; HISAT2 was dropped for installability,
-# not after a comparison. See docs/rnaseq.md.
+# RNA-seq handling. read_type must agree with the aligner, because it picks the
+# minimap2 preset (`splice` long, `splice:sr` short) AND StringTie's -L
+# together. Getting it wrong does not raise anything: the long-read preset on
+# 100 bp Illumina reads mapped 0.00% of 68 million reads when it was measured
+# here, which reaches the combiner as a run with no RNA evidence.
+#
+# So `auto` is the default and it measures: the median length over the first
+# 1000 reads, short at or below 300 bp. Nothing sequences cDNA at 300 bp -- an
+# Illumina run stops there and a Nanopore or PacBio read is thousands -- so the
+# two are far enough apart to separate without a judgement call. It is still a
+# guess, and it says so in the log.
+#
+# Short-read accuracy through minimap2 has not been measured here; HISAT2 was
+# dropped for installability, not after a comparison. See docs/rnaseq.md.
 rna:
-  read_type: long          # long | short
+  read_type: auto          # auto | long | short
   # Adapter and quality trimming with fastp. auto = on for short reads, off for
   # long: fastp is a short-read tool and its length/quality logic would harm
   # long-read cDNA. There was NO trimming step at all before this, so adapter
@@ -159,6 +187,119 @@ hardware:
   # int8 quantisation is the main CPU lever, and it depends on the ONNX path.
   # Off, and unavailable, until that exists and is measured against the baseline.
   quantize_int8: false
+
+# ---------------------------------------------------------------- tier 1 combination
+#
+# RNA-seq evidence is reflected by a LEARNED SELECTOR over candidate structures,
+# not by a rule set: candidates from Tiberius and from the assembled transcripts
+# are scored by upstream's gradient-boosted tree model and the best one per locus
+# becomes the gene. See docs/combine.md.
+#
+# Without RNA-seq none of this runs and final.gff3 is the ab initio prediction,
+# unchanged -- and the second predictor is skipped for that sample too, since
+# nothing would read its geneset.
+combine:
+  # `auto` (the default) means ON for a sample that has RNA-seq and OFF for one
+  # that does not. true and false override that in either direction, and the
+  # resolved value is logged per sample at the start of a run.
+  #
+  # Both halves of that are measurements. Measured on three genomes in three
+  # clades (18.8 Mb fungus, 27.4 Mb diatom, 50.1 Mb plant), at t_locus 0.02 the
+  # selector never lost exon F1 against the ab initio prediction alone and
+  # always matched the most transcripts exactly -- including on the diatom,
+  # where Vipsania alone scored higher on both F1 measures.
+  #
+  # And OFF without reads is not caution either: with only the ab initio
+  # prediction, two of the model's four candidate slots are empty and it reads
+  # an absent tool as a tool that disagrees. On the regression genome that
+  # deleted 880 genes the prediction had exactly right (4,539 -> 3,659 matching
+  # transcripts). The selector is only ever as good as the slots it can fill.
+  # See docs/combine.md for all three tables.
+  enabled: auto
+  # Which of the vendored models to score with: upstream's full evidence model,
+  # which is the right one whether or not protein evidence is present. With it
+  # the vector is complete; without it the 23 protein and DIAMOND features are
+  # NaN, at a measured cost (resources/combiner/README.md).
+  classifier: resources/combiner/combiner_classifier_v1.json
+  # none | diamond. `diamond` searches each candidate geneset's proteins
+  # against the proteins named in the sample table and computes the protein
+  # feature group, which is what the released model was trained on.
+  #
+  # Off by default for one reason only, and it is not accuracy: DIAMOND is
+  # GPL-3 and the first copyleft tool in the bundle, so the pinned source and
+  # our patch have to ship beside the installer. A run that pulls it in should
+  # say so rather than acquire it by having a column filled in.
+  #
+  # It needs RNA-seq to have an effect. Without reads there is no second
+  # candidate source, every locus holds one structure, and the selector could
+  # only drop it; a protein-only run passes the prediction through and logs
+  # that it did.
+  protein_evidence: none
+  # Candidate hits kept per query, and the e-value cut. DIAMOND's --sensitive
+  # mode: the features read a median over the top hits, so a fast search that
+  # misses distant homologues would change the features, not just the speed.
+  dmd_max_target_seqs: 25
+  dmd_evalue: 1.0e-5
+  # null = the model file's own thresholds. Do not tune these against agreement
+  # with another run: the locus threshold decides how many genes exist, and
+  # only a reference annotation can say whether a lower one is right.
+  # 0.02, not the model's own 0.25. The published value assumes four filled
+  # candidate slots; with three it deletes genes the prediction had right. On
+  # the whole regression genome 0.02 gives exon F1 86.4 against the ab initio
+  # 86.4, transcript F1 68.7 against 67.9 and 4,627 exact CDS chains against
+  # 4,539 -- and the same threshold, not re-fitted, held on the 60% of the
+  # genome it was not chosen on. 0.10 scores better on transcripts (69.1) but
+  # costs 1.6 exon F1, which the project's own criteria forbid.
+  # null falls back to the model's value.
+  t_locus: 0.02
+  t_iso: null
+  # Spliced reads needed before a junction counts as supported, and read depth
+  # before a base counts as covered. Upstream's training defaults; the model was
+  # fitted to features computed with exactly these.
+  min_mult: 2
+  min_depth: 2
+  # Keep a locus the model would close when the reads alone settle it: a
+  # candidate with at least `introns` introns, EVERY one backed by reads, at
+  # least `cov` of its CDS covered, and a probability of at least `p`.
+  # Upstream's own rule, with its own values for cov and p; it ships off
+  # because upstream always has protein evidence, and this mode does not.
+  #
+  # It is on here for a reason that is measured, not assumed: a structure only
+  # the transcripts propose scores around 0.16, because in training that meant
+  # the ab initio tools disagreed with it, while in this mode it usually means
+  # the gene was missing from the prediction -- which is the case RNA-seq is
+  # for. Set introns to null to switch it off, which is also how to measure what
+  # it is worth.
+  rescue_rna:
+    introns: 1          # null = off. 1 means a single-exon gene is never rescued.
+    cov: 1.0
+    p: 0.10
+
+  # The same idea on protein evidence, both upstream's rules with upstream's own
+  # values, and both off by default: they rescue loci the model closed, and
+  # nothing has yet measured on a reference whether what they recover is right.
+  # Turning one on is how to find out. Where several qualify the order is
+  # protein, then diamond, then rna, so the reason names the strongest.
+  #
+  # protein: a best hit covering `cov` of both the candidate and the protein,
+  # and protein hints for `intron_frac` of its introns.
+  rescue_protein:
+    cov: null           # null = off. Upstream's value is 0.9.
+    intron_frac: 1.0
+  # diamond: a best hit covering `cov` of both sides, hits in `taxa` distinct
+  # taxa, and a probability of at least `p`. `taxa` needs a database whose ids
+  # are <taxon>_<protein>, as the OrthoDB partitions are; with any other id
+  # layout every hit counts as one taxon and this can never fire.
+  rescue_diamond:
+    cov: null           # null = off. Upstream's value is 0.9.
+    taxa: 3
+    p: 0.15
+
+  # Shortest protein, in amino acids, that a transcript reading frame may encode
+  # to enter the candidate pool. TD2's convention, whose slot these candidates
+  # fill. Shorter real genes are not lost: Tiberius still predicts them, they
+  # just get no second opinion.
+  min_aa: 100
 
 # ---------------------------------------------------------------- masking
 #

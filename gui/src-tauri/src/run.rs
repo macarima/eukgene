@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Settings {
     pub name: String,
     pub output: PathBuf,
@@ -17,11 +17,21 @@ pub struct Settings {
     pub long_reads: bool,
     #[serde(default)]
     pub paired: bool,
+    #[serde(default)]
+    pub proteins: Vec<PathBuf>,
 }
 
 impl Settings {
     pub fn dir(&self) -> PathBuf {
         self.output.join(&self.name)
+    }
+
+    pub fn predictors(&self) -> &'static [&'static str] {
+        if self.reads.is_empty() { &["tiberius"] } else { &["tiberius", "vipsania"] }
+    }
+
+    pub fn uses_proteins(&self) -> bool {
+        !self.proteins.is_empty() && !self.reads.is_empty()
     }
 
     /// The name becomes a folder and the prefix of every gene ID.
@@ -35,7 +45,7 @@ impl Settings {
         if self.paired && self.reads.len() % 2 != 0 {
             return Err("pairs".into());
         }
-        if let Some(missing) = self.reads.iter().find(|r| !r.is_file()) {
+        if let Some(missing) = self.reads.iter().chain(&self.proteins).find(|r| !r.is_file()) {
             return Err(format!("reads:{}", missing.display()));
         }
         Ok(())
@@ -52,14 +62,29 @@ pub fn target(s: &Settings) -> String {
     format!("{}/work/{}/exported.txt", posix(&s.dir()), s.name)
 }
 
+/// Vipsania's own name for the group of a Tiberius model.
+fn vipsania_group(model: &str) -> &'static str {
+    match model {
+        "fungi" => "Fungi",
+        "insecta" => "Insecta",
+        "mammalia_nosofttmasking_v2" | "vertebrates" => "Vertebrata",
+        "angiosperms" => "Streptophyta",
+        "chlorophyta" => "Chlorophyta",
+        "diatoms" => "Stramenopiles",
+        _ => "Other",
+    }
+}
+
 /// Writes samples.tsv and config.yaml. JSON is valid YAML and needs no quoting rules.
 pub fn write_config(s: &Settings, genome: &Path, bases: u64) -> std::io::Result<()> {
-    let reads: Vec<String> = s.reads.iter().map(|p| posix(p)).collect();
+    // Windows does not allow "|" in a path. One after every file, the last too:
+    // the workflow splits a cell without any "|" at its commas.
+    let list = |files: &[PathBuf]| files.iter().map(|p| posix(p) + "|").collect::<String>();
     std::fs::write(
         s.dir().join("samples.tsv"),
         format!(
-            "sample\tspecies\tclade\tmodel_cfg\tgenome_mb\tfasta\trnaseq\n{0}\t{0}\t\t{1}\t{2:.3}\t{3}\t{4}\n",
-            s.name, s.model, bases as f64 / 1e6, posix(genome), reads.join("|"),
+            "sample\tspecies\tclade\tmodel_cfg\tgenome_mb\tfasta\trnaseq\tproteins\n{0}\t{0}\t\t{1}\t{2:.3}\t{3}\t{4}\t{5}\n",
+            s.name, s.model, bases as f64 / 1e6, posix(genome), list(&s.reads), list(&s.proteins),
         ),
     )?;
     let off = json!({"gffcompare": false, "compleasm": false, "omark": false});
@@ -70,6 +95,10 @@ pub fn write_config(s: &Settings, genome: &Path, bases: u64) -> std::io::Result<
         "io": {"export_dir": posix(&s.output)},
         "hardware": {"gpu": false},
         "evaluate": off,
+        // RNA-seq changes the genes only when the combine step is on, and that step needs Vipsania's prediction too.
+        "predictors": {"active": s.predictors(), "vipsania": {"model": vipsania_group(&s.model)}},
+        // Proteins only act on candidates that RNA-seq brings. DIAMOND is GPL-3, so it runs only when it has a use.
+        "combine": {"enabled": !s.reads.is_empty(), "protein_evidence": if s.uses_proteins() { "diamond" } else { "none" }},
         "rna": {"read_type": if s.long_reads { "long" } else { "short" }, "paired": s.paired},
     });
     std::fs::write(s.dir().join("config.yaml"), serde_json::to_string_pretty(&config)?)
@@ -77,7 +106,11 @@ pub fn write_config(s: &Settings, genome: &Path, bases: u64) -> std::io::Result<
 
 /// (chunks with a prediction, all chunks), once the genome has been split.
 pub fn chunks(s: &Settings) -> Option<(usize, usize)> {
-    let dir = s.dir().join("work").join(&s.name).join("predict/tiberius");
+    s.predictors().iter().filter_map(|p| chunks_of(&s.dir().join("work").join(&s.name).join("predict").join(p)))
+        .reduce(|a, b| (a.0 + b.0, a.1 + b.1))
+}
+
+fn chunks_of(dir: &Path) -> Option<(usize, usize)> {
     let manifest: serde_json::Value =
         serde_json::from_slice(&std::fs::read(dir.join("chunks/manifest.json")).ok()?).ok()?;
     let all = manifest["chunks"].as_array()?;
@@ -136,7 +169,7 @@ mod tests {
 
     fn settings(output: &Path) -> Settings {
         Settings { name: "yeast_1".into(), output: output.into(), genome: "g.fa".into(), model: "fungi".into(),
-                   reads: vec![], long_reads: false, paired: false }
+                   reads: vec![], long_reads: false, paired: false, proteins: vec![] }
     }
 
     #[test]
@@ -156,12 +189,19 @@ mod tests {
         let mut s = settings(d.path());
         s.reads = vec!["/x/a, b_1.fq".into(), "/x/a, b_2.fq".into()];
         s.paired = true;
+        s.proteins = vec!["/x/a, b/up.fa.gz".into()];
         std::fs::create_dir(s.dir()).unwrap();
         write_config(&s, Path::new("/x/g.fa"), 1_500_000).unwrap();
         let tsv = std::fs::read_to_string(s.dir().join("samples.tsv")).unwrap();
-        assert!(tsv.ends_with("fungi\t1.500\t/x/g.fa\t/x/a, b_1.fq|/x/a, b_2.fq\n"), "{tsv}");
+        assert!(tsv.ends_with("fungi\t1.500\t/x/g.fa\t/x/a, b_1.fq|/x/a, b_2.fq|\t/x/a, b/up.fa.gz|\n"), "{tsv}");
         let c: serde_json::Value = serde_json::from_slice(&std::fs::read(s.dir().join("config.yaml")).unwrap()).unwrap();
         assert_eq!(c["rna"]["paired"], true);
+        assert_eq!(c["combine"]["protein_evidence"], "diamond");
+        assert_eq!(c["combine"]["enabled"], true);
+        assert_eq!(c["predictors"]["active"], json!(["tiberius", "vipsania"]));
+        s.reads.clear();
+        assert_eq!(s.predictors(), ["tiberius"]);
+        assert!(!s.uses_proteins());
     }
 
     #[test]

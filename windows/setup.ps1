@@ -27,7 +27,7 @@ function Get-Archive($url, $to) {
     Invoke-WebRequest $url -OutFile $to -UseBasicParsing
 }
 
-$needed = 'minimap2', 'miniprot', 'samtools', 'stringtie', 'gffcompare', 'gffread', 'Red', 'fastp'
+$needed = 'minimap2', 'miniprot', 'samtools', 'stringtie', 'gffcompare', 'gffread', 'fastp'
 $missing = $needed | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Tools "$_.exe")) }
 if ($missing) { throw "Not found in ${Tools}: $($missing -join ', ')" }
 
@@ -38,10 +38,10 @@ if ($ram -and $ram -lt 16) { Write-Warning "This computer has $ram GB of memory.
 New-Item -ItemType Directory -Force "$Dir\bin" | Out-Null
 $Dir = (Resolve-Path -LiteralPath $Dir).ProviderPath
 
-Write-Host '1/4 Tools'
-foreach ($t in $needed) { Copy-Item -LiteralPath (Join-Path $Tools "$t.exe") "$Dir\bin\" -Force }
+Write-Host '1/5 Tools'
+foreach ($t in $needed + 'diamond', 'Red' | Where-Object { Test-Path -LiteralPath (Join-Path $Tools "$_.exe") }) { Copy-Item -LiteralPath (Join-Path $Tools "$t.exe") "$Dir\bin\" -Force }
 
-Write-Host '2/4 Python'
+Write-Host '2/5 Python'
 # uv brings its own Python, so an installed one is neither needed nor changed.
 $env:UV_PYTHON_INSTALL_DIR = "$Dir\python"
 $env:UV_CACHE_DIR = "$Dir\cache"
@@ -56,11 +56,11 @@ if (-not (Test-Path -LiteralPath $uv)) {
 $py = "$Dir\env\Scripts\python.exe"
 if (-not (Test-Path -LiteralPath $py)) { & $uv venv --python 3.12 --managed-python "$Dir\env"; Check 'Creating the Python environment' }
 
-Write-Host '3/4 Python packages (about 2 GB)'
+Write-Host '3/5 Python packages (about 2 GB)'
 & $uv pip install --python $py -r "$PSScriptRoot\requirements.txt"; Check 'Installing packages'
 & $uv pip install --python $py --no-deps bricks2marble==0.2.0 hidten==1.0.0; Check 'Installing Tiberius libraries'
 
-Write-Host '4/4 Tiberius'
+Write-Host '4/5 Tiberius'
 $commit = (Select-String -LiteralPath "$PSScriptRoot\..\config\fork.yaml" -Pattern '^\s+commit:\s*([0-9a-f]{40})').Matches[0].Groups[1].Value
 $home_ = "$Dir\Tiberius-$commit"
 if (-not (Test-Path -LiteralPath "$home_\tiberius.py")) {
@@ -76,6 +76,14 @@ if (-not (Test-Path -LiteralPath "$home_\tiberius.py")) {
 $env:PYTHONUTF8 = '1'
 & $py "$home_\tiberius.py" --help | Out-Null; Check 'Starting Tiberius'
 & $py -c "import tensorflow, bricks2marble, hidten, snakemake; print('TensorFlow', tensorflow.__version__)"; Check 'The test import'
+
+Write-Host '5/5 Vipsania, for runs with RNA-seq'
+$vpy = "$Dir\vipsania\Scripts\python.exe"
+if (-not (Test-Path -LiteralPath $vpy)) { & $uv venv --python 3.12 --managed-python "$Dir\vipsania"; Check 'Creating the Vipsania environment' }
+& $uv pip install --python $vpy -r "$PSScriptRoot\requirements-vipsania.txt"; Check 'Installing packages for Vipsania'
+& $uv pip install --python $vpy --no-deps bricks2marble==0.2.0 hidten==1.0.0 vipsania==1.1.0; Check 'Installing Vipsania'
+& "$Dir\vipsania\Scripts\vipsania.exe" annotate --help | Out-Null; Check 'Starting Vipsania'
+
 # Last, so that it only exists when everything above worked.
 [IO.File]::WriteAllText("$Dir\tiberius.txt", $home_)
 & $uv cache clean --quiet  # 3 GB that only a reinstall would use

@@ -1,32 +1,34 @@
 // What a run is doing, read from Snakemake's own output.
 const STEP_OF = {
   import_genome: "import", split_genome: "predict", predict_chunk: "predict", predict_gather: "predict",
-  rna_trim_pe: "trim", rna_trim_se: "trim", rna_align: "align", rna_assemble: "assemble",
+  rna_trim_pe: "trim", rna_trim_se: "trim", rna_align: "align", rna_align_part: "align", rna_assemble: "assemble",
   combine: "combine", extract_proteins: "export", export_results: "export",
 };
 // The rule that ends each step.
-const LAST = { import_genome: "import", rna_align: "align", rna_assemble: "assemble", predict_gather: "predict", combine: "combine", export_results: "export" };
+const LAST = { import_genome: "import", rna_align: "align", rna_assemble: "assemble", combine: "combine", export_results: "export" };
 
 export class Progress {
-  constructor(reads, longReads) {
-    this.steps = ["import", ...(reads ? [...(longReads ? [] : ["trim"]), "align", "assemble"] : []), "predict", "combine", "export"];
+  constructor(reads, longReads, proteins) {
+    this.steps = ["import", ...(reads ? [...(longReads ? [] : ["trim"]), "align", "assemble"] : []), "predict", ...(proteins && reads ? ["protein"] : []), "combine", "export"];
     this.state = Object.fromEntries(this.steps.map((s) => [s, "wait"]));
     this.predicting = 0;
+    this.predictors = reads ? 2 : 1; // RNA-seq adds a second one
   }
   line(text) {
     const start = text.match(/^(?:local)?(?:rule|checkpoint) (\w+):$/);
     if (start) {
-      const step = STEP_OF[start[1]];
+      const step = /^(prot_|diamond_|candidate_proteins$)/.test(start[1]) ? "protein" : STEP_OF[start[1]];
       if (start[1] === "predict_chunk") this.predicting++;
       // A rule that starts means that Snakemake found its inputs done.
       if (step === "align") this.finish("trim");
       if (step === "assemble") this.finish("align");
-      if (step === "combine") ["import", "trim", "align", "assemble", "predict"].forEach((s) => this.finish(s));
+      if (step === "combine") ["import", "trim", "align", "assemble", "protein", "predict"].forEach((s) => this.finish(s));
       if (step in this.state && this.state[step] !== "ok") this.state[step] = "run";
     }
     const end = text.match(/^Finished jobid: \d+ \(Rule: (\w+)\)/);
     if (end) {
       if (end[1] === "predict_chunk") this.predicting--;
+      if (end[1] === "predict_gather" && --this.predictors === 0) this.finish("predict");
       if (LAST[end[1]]) this.finish(LAST[end[1]]);
     }
     return Boolean(start || end);

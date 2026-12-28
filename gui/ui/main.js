@@ -8,7 +8,7 @@ const base = (path) => path.split(/[\\/]/).pop();
 
 let lang = localStorage.lang || (navigator.language.startsWith("ko") ? "ko" : "en");
 let info, busy = null; // "install" or "run"
-let reads = [], shown = null, progress = null, parts = null, began = 0, browser = null, named = false, scans = 0;
+let reads = [], proteins = [], shown = null, progress = null, parts = null, began = 0, browser = null, named = false, scans = 0;
 
 const number = (n, digits = 0) => n.toLocaleString(lang, { maximumFractionDigits: digits });
 const t = (key, ...values) => (TEXT[lang][key] ?? key).replace(/\{(\d)\}/g, (_, i) => values[i]);
@@ -30,9 +30,11 @@ function translate() {
   const model = $("model").value;
   $("model").replaceChildren(new Option(t("choose"), ""), ...MODELS.map((m) => new Option(t(m), m)));
   $("model").value = model;
+  drawThreads();
   $("setup-memory").textContent = t("setup_memory", number(info.memory_mb / 1024));
   if (busy === "install") $("setup-now").textContent = t("installing");
   drawReads();
+  drawProteins();
   drawProgress();
   if (shown?.results) drawResult();
   if (!$("new").hidden && $("genome").value) scan();
@@ -112,26 +114,62 @@ function addReads(paths) {
   reads = [...new Set([...reads, ...paths])].sort((a, b) => (a < b ? -1 : 1));
   drawReads();
 }
+// About the computer, not the analysis, so it is remembered here. null: automatic.
+function threads() {
+  const n = Number(localStorage.threads);
+  return n >= 1 && n <= info.cores ? n : null;
+}
+function drawThreads() {
+  for (const select of document.querySelectorAll(".threads")) {
+    select.replaceChildren(new Option(t("threads_auto", info.cores), ""),
+      ...Array.from({ length: info.cores }, (_, i) => new Option(i + 1, i + 1)));
+    select.value = threads() ?? "";
+    select.onchange = () => { localStorage.threads = select.value; drawThreads(); };
+  }
+}
 const kind = () => document.querySelector("[name=kind]:checked").value;
 for (const r of document.querySelectorAll("[name=kind]")) r.onchange = drawReads;
-function drawReads() {
-  $("reads").replaceChildren(...reads.map((path) => {
+function drawFiles(id, files, remove) {
+  $(id).replaceChildren(...files.map((path) => {
     const li = document.createElement("li");
     const button = document.createElement("button");
     li.textContent = base(path);
     li.title = path;
     button.type = "button";
     button.textContent = t("remove");
-    button.onclick = () => { reads = reads.filter((r) => r !== path); drawReads(); };
+    button.onclick = () => remove(path);
     li.append(button);
     return li;
   }));
+}
+function drawReads() {
+  drawFiles("reads", reads, (path) => { reads = reads.filter((r) => r !== path); drawReads(); });
   $("reads-options").hidden = !reads.length;
+  $("proteins-alone").hidden = !proteins.length || reads.length > 0;
   const odd = reads.length % 2 === 1;
   $("pairs").className = odd ? "hint warn" : "hint";
   $("pairs").style.whiteSpace = "pre-line";
   $("pairs").textContent = kind() !== "paired" ? "" : odd ? t("odd")
     : reads.filter((_, i) => i % 2 === 0).map((r, i) => t("pair", i + 1, base(r), base(reads[2 * i + 1]))).join("\n");
+}
+
+$("proteins-pick").onclick = async () => {
+  const paths = await dialog.open({ multiple: true, filters: [{ name: "FASTA", extensions: ["fa", "fasta", "faa", "pep", "gz"] }, { name: "*", extensions: ["*"] }] });
+  if (paths) addProteins(paths);
+};
+async function addProteins(paths) {
+  fail();
+  for (const path of paths) {
+    try {
+      await invoke("check_proteins", { path });
+      if (!proteins.includes(path)) proteins.push(path);
+    } catch (e) { fail(e === "not_protein" ? `${e}:${base(path)}` : e); }
+  }
+  drawProteins();
+}
+function drawProteins() {
+  drawFiles("proteins", proteins, (path) => { proteins = proteins.filter((p) => p !== path); drawProteins(); });
+  $("proteins-alone").hidden = !proteins.length || reads.length > 0;
 }
 
 $("new").onsubmit = (event) => {
@@ -140,7 +178,7 @@ $("new").onsubmit = (event) => {
   localStorage.output = output;
   start({
     name: $("name").value.trim(), output, genome: $("genome").value.trim(), model: $("model").value,
-    reads, long_reads: kind() === "long", paired: reads.length > 0 && kind() === "paired",
+    reads, long_reads: kind() === "long", paired: reads.length > 0 && kind() === "paired", proteins,
   });
 };
 
@@ -154,13 +192,13 @@ async function start(settings) {
   $("start").disabled = true;
   $("start").textContent = t("preparing");
   // Before the call: its first lines can arrive before it returns.
-  progress = new Progress(settings.reads.length > 0, settings.long_reads);
+  progress = new Progress(settings.reads.length > 0, settings.long_reads, settings.proteins.length > 0);
   shown = { settings };
   parts = null;
   began = Date.now();
   $("log").textContent = "";
   try {
-    await invoke("analyze", { settings });
+    await invoke("analyze", { settings, threads: threads() });
     if (busy) { show("progress"); drawProgress(); }
   } catch (e) {
     setBusy(null);
@@ -184,7 +222,7 @@ function drawProgress(ended) {
   }));
   $("bar").value = progress.fraction(parts);
   $("stop").hidden = busy !== "run";
-  $("resume").hidden = busy === "run";
+  $("resume-options").hidden = busy === "run";
 }
 setInterval(() => {
   if (busy !== "run") return;
@@ -209,7 +247,7 @@ async function openAnalysis(dir) {
     drawResult();
     drawBrowser();
   } else {
-    progress = new Progress(found.settings.reads.length > 0, found.settings.long_reads);
+    progress = new Progress(found.settings.reads.length > 0, found.settings.long_reads, found.settings.proteins.length > 0);
     parts = await invoke("chunks");
     $("log").textContent = $("elapsed").textContent = "";
     show("progress");
@@ -253,6 +291,7 @@ for (const b of document.querySelectorAll(".folder")) b.onclick = () => invoke("
 
 // ---- window
 
+$("licenses").onclick = () => invoke("show_licenses").catch(fail);
 $("nav-new").onclick = () => show("new");
 $("nav-open").onclick = async () => {
   const dir = await dialog.open({ directory: true, defaultPath: localStorage.output || info.documents });
@@ -286,6 +325,6 @@ listen("done", async ({ payload: { code, stopped } }) => {
 win.getCurrentWindow().onCloseRequested(async (event) => {
   if (busy && !(await dialog.ask(t("close"), { kind: "warning" }))) event.preventDefault();
 });
-window.eukgene = { addReads, openAnalysis }; // for the automatic test, which cannot use file dialogs
+window.eukgene = { addReads, addProteins, openAnalysis }; // for the automatic test, which cannot use file dialogs
 
 begin().catch(fail);
