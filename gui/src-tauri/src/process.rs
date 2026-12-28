@@ -18,7 +18,8 @@ impl Drop for Tree {
     }
 }
 
-pub fn spawn(command: &mut Command) -> Result<(Child, Tree), String> {
+/// `threads` limits the processors that the program and all it starts may use.
+pub fn spawn(command: &mut Command, threads: Option<usize>) -> Result<(Child, Tree), String> {
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
     {
@@ -27,6 +28,9 @@ pub fn spawn(command: &mut Command) -> Result<(Child, Tree), String> {
         command.creation_flags(0x0800_0000 | 0x0000_4000);
         let mut info = win32job::ExtendedLimitInfo::new();
         info.limit_kill_on_job_close();
+        if let Some(mask) = threads.and_then(mask) {
+            info.limit_affinity(mask);
+        }
         let job = win32job::Job::create_with_limit_info(&info).map_err(|e| e.to_string())?;
         let mut child = command.spawn().map_err(|e| e.to_string())?;
         if let Err(e) = job.assign_process(child.as_raw_handle() as isize) {
@@ -38,10 +42,16 @@ pub fn spawn(command: &mut Command) -> Result<(Child, Tree), String> {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
+        let _ = threads.and_then(mask); // only Windows has the limit
         let child = command.process_group(0).spawn().map_err(|e| e.to_string())?;
         let group = child.id() as i32;
         Ok((child, Tree { group }))
     }
+}
+
+/// The first `threads` processors as bits. None when that is all a mask can name.
+fn mask(threads: usize) -> Option<usize> {
+    (1..usize::BITS as usize).contains(&threads).then(|| (1 << threads) - 1)
 }
 
 /// Calls `on_line` for each line of both outputs, then returns the exit code.
@@ -75,4 +85,15 @@ pub fn keep_awake(on: bool) {
     }
     #[cfg(not(windows))]
     let _ = on;
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn mask_has_one_bit_for_each_thread() {
+        assert_eq!(super::mask(1), Some(1));
+        assert_eq!(super::mask(8), Some(255));
+        assert_eq!(super::mask(0), None);
+        assert_eq!(super::mask(64), None);
+    }
 }

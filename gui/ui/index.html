@@ -68,6 +68,11 @@
     <label for="output" data-t="output"></label>
     <div class="pick"><input id="output" spellcheck="false" required><button type="button" id="output-pick" data-t="browse"></button></div>
   </div>
+  <div class="field">
+    <label for="threads" data-t="threads"></label>
+    <select id="threads" class="threads"></select>
+    <p class="hint" data-t="threads_hint"></p>
+  </div>
   <button class="primary" id="start" data-t="start"></button>
 </form>
 
@@ -78,7 +83,10 @@
   <progress id="bar" max="1" value="0"></progress>
   <p class="hint"><span id="elapsed"></span></p>
   <button id="stop" data-t="stop"></button>
-  <button id="resume" class="primary" data-t="resume" hidden></button>
+  <span id="resume-options" hidden>
+    <label><span data-t="threads"></span> <select class="threads"></select></label>
+    <button id="resume" class="primary" data-t="resume"></button>
+  </span>
   <button class="folder" data-t="folder"></button>
   <details><summary data-t="log"></summary><pre id="log"></pre></details>
 </section>

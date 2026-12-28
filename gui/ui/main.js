@@ -30,6 +30,7 @@ function translate() {
   const model = $("model").value;
   $("model").replaceChildren(new Option(t("choose"), ""), ...MODELS.map((m) => new Option(t(m), m)));
   $("model").value = model;
+  drawThreads();
   $("setup-memory").textContent = t("setup_memory", number(info.memory_mb / 1024));
   if (busy === "install") $("setup-now").textContent = t("installing");
   drawReads();
@@ -113,6 +114,19 @@ function addReads(paths) {
   reads = [...new Set([...reads, ...paths])].sort((a, b) => (a < b ? -1 : 1));
   drawReads();
 }
+// About the computer, not the analysis, so it is remembered here. null: automatic.
+function threads() {
+  const n = Number(localStorage.threads);
+  return n >= 1 && n <= info.cores ? n : null;
+}
+function drawThreads() {
+  for (const select of document.querySelectorAll(".threads")) {
+    select.replaceChildren(new Option(t("threads_auto", info.cores), ""),
+      ...Array.from({ length: info.cores }, (_, i) => new Option(i + 1, i + 1)));
+    select.value = threads() ?? "";
+    select.onchange = () => { localStorage.threads = select.value; drawThreads(); };
+  }
+}
 const kind = () => document.querySelector("[name=kind]:checked").value;
 for (const r of document.querySelectorAll("[name=kind]")) r.onchange = drawReads;
 function drawFiles(id, files, remove) {
@@ -184,7 +198,7 @@ async function start(settings) {
   began = Date.now();
   $("log").textContent = "";
   try {
-    await invoke("analyze", { settings });
+    await invoke("analyze", { settings, threads: threads() });
     if (busy) { show("progress"); drawProgress(); }
   } catch (e) {
     setBusy(null);
@@ -208,7 +222,7 @@ function drawProgress(ended) {
   }));
   $("bar").value = progress.fraction(parts);
   $("stop").hidden = busy !== "run";
-  $("resume").hidden = busy === "run";
+  $("resume-options").hidden = busy === "run";
 }
 setInterval(() => {
   if (busy !== "run") return;

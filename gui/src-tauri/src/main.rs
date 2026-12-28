@@ -75,7 +75,7 @@ fn status(app: AppHandle) -> Answer<Value> {
 }
 
 /// Starts `command` and reports it to the window as `line` and `done` events.
-fn start(app: &AppHandle, mut command: Command, log: Option<PathBuf>,
+fn start(app: &AppHandle, mut command: Command, threads: Option<usize>, log: Option<PathBuf>,
          finish: impl FnOnce(i32) -> i32 + Send + 'static) -> Answer<()> {
     let state = app.state::<App>();
     let mut task = state.task.lock().unwrap();
@@ -86,7 +86,7 @@ fn start(app: &AppHandle, mut command: Command, log: Option<PathBuf>,
         Some(path) => Some(std::fs::OpenOptions::new().create(true).append(true).open(path).map_err(|e| format!("write:{e}"))?),
         None => None,
     };
-    let (child, tree) = process::spawn(&mut command)?;
+    let (child, tree) = process::spawn(&mut command, threads)?;
     *task = Some(tree);
     let app = app.clone();
     std::thread::spawn(move || {
@@ -116,7 +116,7 @@ fn install(app: AppHandle) -> Answer<()> {
         .arg("-Dir").arg(engine())
         // PowerShell 7 sets it to its own modules, which break Windows PowerShell.
         .env_remove("PSModulePath");
-    start(&app, command, None, move |code| {
+    start(&app, command, None, None, move |code| {
         if code == 0 && std::fs::write(engine().join("studio.txt"), stamp).is_err() {
             return 1;
         }
@@ -152,8 +152,11 @@ fn snakemake(app: &AppHandle) -> Answer<Command> {
 }
 
 /// Starts an analysis, or continues it when its folder already holds the same one.
+/// `threads` is the most to use; without it, all of them. It is not one of the
+/// settings, because it does not change the result and may differ when continuing.
 #[tauri::command(async)]
-fn analyze(app: AppHandle, settings: Settings) -> Answer<()> {
+fn analyze(app: AppHandle, settings: Settings, threads: Option<usize>) -> Answer<()> {
+    let threads = threads.map(|n| n.clamp(1, cores()));
     settings.check()?;
     if app.state::<App>().task.lock().unwrap().is_some() {
         return Err("busy".into());
@@ -176,15 +179,20 @@ fn analyze(app: AppHandle, settings: Settings) -> Answer<()> {
     let target = run::target(&settings);
     let config = run::posix(&dir.join("config.yaml"));
     // A run that was stopped leaves its lock. Only this window starts runs.
-    let (child, _tree) = process::spawn(snakemake(&app)?.args(["--unlock", "--configfile", &config, "--", &target]))?;
+    let (child, _tree) = process::spawn(snakemake(&app)?.args(["--unlock", "--configfile", &config, "--", &target]), None)?;
     process::follow(child, |_| {});
 
     let mut command = snakemake(&app)?;
-    command.args(["--cores", &cores().to_string(), "--rerun-incomplete", "--nocolor", "--resources", "peak_mem=1", "gpu=1",
+    if let Some(n) = threads {
+        // Snakemake cannot limit TensorFlow. The job object does; this keeps
+        // TensorFlow from starting more threads than it may use.
+        command.env("TF_NUM_INTRAOP_THREADS", n.to_string()).env("TF_NUM_INTEROP_THREADS", n.to_string());
+    }
+    command.args(["--cores", &threads.unwrap_or_else(cores).to_string(), "--rerun-incomplete", "--nocolor", "--resources", "peak_mem=1", "gpu=1",
                   &format!("mem_mb={}", memory_mb() * 3 / 4), "--configfile", &config, "--", &target]);
     let log = dir.join("run.log");
     *app.state::<App>().shown.lock().unwrap() = Some(settings);
-    start(&app, command, Some(log), |code| code)
+    start(&app, command, threads, Some(log), |code| code)
 }
 
 #[tauri::command]

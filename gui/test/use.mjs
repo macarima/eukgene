@@ -1,6 +1,6 @@
 // Drives the installed app through its debugging port. The folder has Korean
 // letters, a space and a comma, because real ones do.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -42,6 +42,26 @@ async function checkResult(name) {
   if (!(genes > 30)) throw new Error("too few genes");
   for (const f of ["final.gff3", "proteins.fa", "citations.bib"]) if (!files.includes(f)) throw new Error("missing " + f);
   if (await page.isVisible("#error")) throw new Error(await page.textContent("#error"));
+}
+
+/** Notes the processors and the CPU time of each prediction program. */
+function watch(seen) {
+  const found = spawnSync("powershell.exe", ["-NoProfile", "-Command", `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'tiberius\\.py|vipsania.* annotate ' -and $_.Name -match 'python|vipsania' } | ForEach-Object {
+    $p = Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue
+    if ($p) { "$($_.ProcessId) $($_.CommandLine -match 'vipsania.* annotate ') $([int64]$p.ProcessorAffinity) $($p.TotalProcessorTime.TotalSeconds) $(((Get-Date) - $p.StartTime).TotalSeconds)" } }`], { encoding: "utf8" });
+  for (const line of found.stdout.trim().split(/\r?\n/).filter(Boolean)) {
+    const [id, vipsania, affinity, cpu, age] = line.split(" ");
+    seen[id] = { tool: vipsania === "True" ? "vipsania" : "tiberius", affinity: Number(affinity), cpu: Number(cpu), age: Number(age) };
+  }
+}
+function checkOneThread(seen) {
+  const all = Object.values(seen);
+  console.log("one thread:", JSON.stringify(all));
+  for (const tool of ["tiberius", "vipsania"]) {
+    const mine = all.filter((p) => p.tool === tool);
+    if (!mine.length) throw new Error(tool + " was not seen running");
+    if (mine.some((p) => p.affinity !== 1 || p.cpu > p.age * 1.05 + 1)) throw new Error(tool + " used more than one thread");
+  }
 }
 
 /** Read pairs of 2 x 100 bases, evenly along each coding sequence, to a depth of about 20. */
@@ -90,10 +110,10 @@ try {
   await page.waitForTimeout(8000);
   await picture("3-progress");
   await page.click("#stop");
-  await page.waitForSelector("#resume:not([hidden])");
+  await page.waitForSelector("#resume-options:not([hidden])");
   await page.click("#resume");
   await page.waitForSelector("#stop:not([hidden])", minutes(2));
-  await page.waitForSelector("#result:not([hidden]), #resume:not([hidden])", minutes(15));
+  await page.waitForSelector("#result:not([hidden]), #resume-options:not([hidden])", minutes(15));
   if (await page.isVisible("#resume")) throw new Error("the run failed");
 
   await page.waitForSelector("body[data-browser]", minutes(1));
@@ -107,11 +127,15 @@ try {
   await page.fill("#name", "yeast_rna");
   await page.evaluate(([reads, proteins]) => { window.eukgene.addReads(reads); return window.eukgene.addProteins([proteins]); },
     [[path.join(work, "rna_2.fq.gz"), path.join(work, "rna_1.fq.gz")], path.join(work, "yeast", "proteins.fa")]);
+  await page.selectOption("#threads", "1");
   await picture("5-evidence");
   await page.click("#start");
   await page.waitForSelector("#progress:not([hidden])", minutes(1));
-  await page.waitForSelector("#result:not([hidden]), #resume:not([hidden])", minutes(40));
+  const ended = page.waitForSelector("#result:not([hidden]), #resume-options:not([hidden])", minutes(60)).then(() => true);
+  const seen = {};
+  while (!await Promise.race([ended, new Promise((r) => setTimeout(r, 5000, false))])) watch(seen);
   if (await page.isVisible("#resume")) throw new Error("the run with evidence failed");
+  checkOneThread(seen);
   await page.waitForTimeout(5000);
   await picture("6-evidence-result");
   await checkResult("yeast_rna");
