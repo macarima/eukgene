@@ -26,6 +26,11 @@ test("a continued run shows what was already done", () => {
   assert.deepEqual(Object.values(p.state), ["ok", "ok", "ok", "ok", "ok", "run", "wait"]);
 });
 
+test("proteins have a step only together with RNA-seq", () => {
+  assert.ok(!new Progress(false, false, true).steps.includes("protein"));
+  assert.ok(new Progress(true, false, true).steps.includes("protein"));
+});
+
 test("every language has the same texts", () => {
   assert.deepEqual(Object.keys(TEXT.ko), Object.keys(TEXT.en));
 });

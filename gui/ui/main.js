@@ -131,6 +131,7 @@ function drawFiles(id, files, remove) {
 function drawReads() {
   drawFiles("reads", reads, (path) => { reads = reads.filter((r) => r !== path); drawReads(); });
   $("reads-options").hidden = !reads.length;
+  $("proteins-alone").hidden = !proteins.length || reads.length > 0;
   const odd = reads.length % 2 === 1;
   $("pairs").className = odd ? "hint warn" : "hint";
   $("pairs").style.whiteSpace = "pre-line";
@@ -154,6 +155,7 @@ async function addProteins(paths) {
 }
 function drawProteins() {
   drawFiles("proteins", proteins, (path) => { proteins = proteins.filter((p) => p !== path); drawProteins(); });
+  $("proteins-alone").hidden = !proteins.length || reads.length > 0;
 }
 
 $("new").onsubmit = (event) => {

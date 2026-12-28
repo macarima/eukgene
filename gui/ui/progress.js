@@ -9,7 +9,7 @@ const LAST = { import_genome: "import", rna_align: "align", rna_assemble: "assem
 
 export class Progress {
   constructor(reads, longReads, proteins) {
-    this.steps = ["import", ...(reads ? [...(longReads ? [] : ["trim"]), "align", "assemble"] : []), ...(proteins ? ["protein"] : []), "predict", "combine", "export"];
+    this.steps = ["import", ...(reads ? [...(longReads ? [] : ["trim"]), "align", "assemble"] : []), ...(proteins && reads ? ["protein"] : []), "predict", "combine", "export"];
     this.state = Object.fromEntries(this.steps.map((s) => [s, "wait"]));
     this.predicting = 0;
   }

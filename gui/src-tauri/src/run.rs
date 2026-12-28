@@ -26,6 +26,10 @@ impl Settings {
         self.output.join(&self.name)
     }
 
+    pub fn uses_proteins(&self) -> bool {
+        !self.proteins.is_empty() && !self.reads.is_empty()
+    }
+
     /// The name becomes a folder and the prefix of every gene ID.
     pub fn check(&self) -> Result<(), String> {
         if self.name.is_empty() || !self.name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
@@ -73,6 +77,8 @@ pub fn write_config(s: &Settings, genome: &Path, bases: u64) -> std::io::Result<
         "io": {"export_dir": posix(&s.output)},
         "hardware": {"gpu": false},
         "evaluate": off,
+        // Proteins only act on candidates that RNA-seq brings. DIAMOND is GPL-3, so it runs only when it has a use.
+        "combine": {"protein_evidence": if s.uses_proteins() { "diamond" } else { "none" }},
         "rna": {"read_type": if s.long_reads { "long" } else { "short" }, "paired": s.paired},
     });
     std::fs::write(s.dir().join("config.yaml"), serde_json::to_string_pretty(&config)?)
@@ -166,6 +172,9 @@ mod tests {
         assert!(tsv.ends_with("fungi\t1.500\t/x/g.fa\t/x/a, b_1.fq|/x/a, b_2.fq\t/x/up.fa.gz\n"), "{tsv}");
         let c: serde_json::Value = serde_json::from_slice(&std::fs::read(s.dir().join("config.yaml")).unwrap()).unwrap();
         assert_eq!(c["rna"]["paired"], true);
+        assert_eq!(c["combine"]["protein_evidence"], "diamond");
+        s.reads.clear();
+        assert!(!s.uses_proteins());
     }
 
     #[test]
