@@ -44,7 +44,7 @@ run diamond makedb --in prot.fa -d prots --quiet
 # gffread writes '.' where a codon could not be translated, and diamond blastp
 # hangs forever on a residue it does not know -- no error, no timeout. The
 # pipeline sanitises for the same reason; see workflow/scripts/diamond.py.
-sed '/^>/!s/[^ACDEFGHIKLMNPQRSTVWYBJZUOX*]/X/g' pep.fa > pep.dmd.fa
+sed '/^>/!s/[^ACDEFGHIKLMNPQRSTVWYBJZUOX*-]/X/g' pep.fa > pep.dmd.fa
 run diamond blastp -q pep.dmd.fa -d prots -p 1 --quiet -o dmd.tsv \
   --outfmt 6 qseqid sseqid pident length mismatch gapopen qstart qend sstart send evalue bitscore qlen slen
 sort -o dmd.tsv dmd.tsv

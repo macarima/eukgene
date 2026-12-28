@@ -16,6 +16,10 @@ rule combine:
         # Only a long-read assembly is treated as full-length transcripts; a
         # short-read assembly is not one sequenced molecule per transcript.
         long_reads = lambda w: rna_read_type() == "long",
+        # Which candidate geneset each DIAMOND table was built from, in the
+        # order the tables arrive. A hit reaching the wrong candidates would
+        # not fail, it would just be wrong.
+        diamond_tools = lambda w: diamond_tools(w.sample),
     resources:
         mem_mb = mem_mb("combine"),
     benchmark:

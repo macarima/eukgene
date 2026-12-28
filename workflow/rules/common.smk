@@ -393,6 +393,11 @@ MEM_MODEL = {
     # transcribed part of the genome rather than to the genome.
     "rna_evidence":   {"base_mb": 1000, "per_gb_mb": 2000},
     "transcript_orfs": {"base_mb": 1000, "per_gb_mb": 1000},
+    "candidate_proteins": {"base_mb": 1000, "per_gb_mb": 500},
+    # Both follow the protein database, not the genome, and the database is the
+    # user's: a clade partition is far larger than a related species.
+    "diamond_db":     {"base_mb": 2000, "per_gb_mb": 4000},
+    "diamond_search": {"base_mb": 4000, "per_gb_mb": 4000},
     "compleasm_protein": {"base_mb": 4000, "per_gb_mb": 0},
     "compleasm_genome":  {"base_mb": 4000, "per_gb_mb": 0},
     "omark":          {"base_mb": 4000, "per_gb_mb": 0},
@@ -957,6 +962,8 @@ def active_rules():
         rules += ["rna_align", "rna_assemble", "rna_evidence", "transcript_orfs"]
     if any(has_proteins(s) for s in SAMPLES):
         rules.append("prot_align")
+    if any(protein_evidence_on(s) for s in SAMPLES):
+        rules += ["diamond_db", "diamond_search", "candidate_proteins"]
     if config["mask"]["enabled"] and config["mask"]["engine"] == "red":
         rules.append("mask_red")
     rules.append("extract_proteins")   # gffread, also on the annotation-only path
@@ -1002,8 +1009,30 @@ def has_rnaseq(sample):
     return bool(SAMPLE_TABLE[sample].get("rnaseq"))
 
 
+import _reads  # noqa: E402  (workflow/scripts is on the path, see the top)
+
+
+def split_list(value):
+    """A sample-table cell holding several paths, separated as the reads are."""
+    return _reads.split_reads(value)
+
+
 def has_proteins(sample):
     return bool(SAMPLE_TABLE[sample].get("proteins"))
+
+
+def protein_evidence_on(sample):
+    """Whether the DIAMOND side of the protein evidence runs for this sample.
+
+    Two conditions, and both are deliberate: proteins in the sample table, and
+    `combine.protein_evidence` set to diamond. The setting exists because
+    DIAMOND is GPL-3 and the first copyleft tool in the bundle, so a run that
+    pulls it in says so rather than acquiring it by having a column filled.
+    miniprot hints follow the column alone; they were always part of the
+    protein input.
+    """
+    mode = str(config.get("combine", {}).get("protein_evidence", "none")).lower()
+    return has_proteins(sample) and mode == "diamond"
 
 
 def tools_that_ran():
@@ -1052,7 +1081,26 @@ def combine_inputs(wildcards):
         out["fasta"] = genome(wildcards)
     if has_proteins(wildcards.sample):
         out["hints"] = WORK / wildcards.sample / "prot" / "miniprot.gff"
+        # miniprot's own models are a candidate geneset upstream searches too,
+        # and the feature that asks whether a structure matches one of them
+        # (mp_match) needs the alignments either way.
+    if protein_evidence_on(wildcards.sample):
+        tools = diamond_tools(wildcards.sample)
+        out["diamond"] = [WORK / wildcards.sample / "prot" / f"dmd.{t}.tsv"
+                          for t in tools]
     return out
+
+
+def diamond_tools(sample):
+    """Tool names of the DIAMOND tables, in the order combine_inputs lists them.
+
+    A params function rather than another input key: the names tell the
+    combiner which candidates a table belongs to, and an input dict turns every
+    value into a file to be built.
+    """
+    if not protein_evidence_on(sample):
+        return []
+    return ["tiberius"] + (["td2"] if has_rnaseq(sample) else [])
 
 
 # Resolved once rather than per job: nvidia-smi must not be shelled out to for

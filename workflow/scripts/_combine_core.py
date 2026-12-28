@@ -457,6 +457,343 @@ def _median(values):
     return ordered[mid] if n % 2 else (ordered[mid - 1] + ordered[mid]) / 2.0
 
 
+# ------------------------------------------------------- protein evidence
+
+# A gap between two CDS segments of one protein alignment is an intron only if
+# it is long enough to be one. miniprot also leaves 1-2 bp gaps where it placed
+# a frameshift, and those are not splice sites.
+MIN_PROT_INTRON = 20
+
+# Hits used for the median length ratio and the terminal offsets, as upstream.
+DMD_TOP = 10
+
+DMD_FORMATS = {
+    "std": ("qseqid sseqid pident length mismatch gapopen qstart qend sstart send "
+            "evalue bitscore"),
+    "full": ("qseqid sseqid pident length mismatch gapopen qstart qend sstart send "
+             "evalue bitscore qlen slen"),
+}
+
+DMD_NUMERIC = frozenset(("pident", "evalue", "bitscore", "length", "mismatch", "gapopen",
+                         "qlen", "slen", "qstart", "qend", "sstart", "send"))
+
+
+def read_protein_hints(paths, min_intron=MIN_PROT_INTRON):
+    """Intron, start and stop hints from miniprot's own GFF.
+
+    Upstream reads miniprothint, which scores each intron by the number of
+    proteins supporting it. miniprot's GFF carries the same evidence one
+    alignment at a time, so the count is made here: an intron's support is how
+    many distinct proteins place it. Treating each alignment separately also
+    keeps a protein that aligns twice from counting twice at the same intron.
+
+    Returns (introns, starts, stops, index), where `introns` maps
+    (contig, start, end) to that count and `index` holds, per (contig, strand),
+    the sorted intervals for the span scan.
+    """
+    introns = defaultdict(set)
+    stranded = defaultdict(lambda: defaultdict(set))
+    starts, stops = set(), set()
+
+    def flush(contig, strand, segs, target, from_first_residue):
+        if not segs:
+            return
+        segs.sort()
+        for (_, end), (begin, _) in zip(segs, segs[1:]):
+            a, b = end + 1, begin - 1
+            if b - a + 1 < min_intron:
+                continue
+            introns[(contig, a, b)].add(target)
+            stranded[(contig, strand)][(a, b)].add(target)
+        if from_first_residue:
+            # The alignment reaches the protein's first residue, so the codon it
+            # starts at is where the protein starts. miniprot writes no
+            # start_codon feature; this is the same evidence one step earlier.
+            first = segs[0][0] if strand == "+" else segs[-1][1] - 2
+            starts.add((contig, first))
+
+    for path in paths:
+        contig = strand = target = None
+        segs, from_first = [], False
+        with open(path, encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("#"):
+                    continue
+                field = line.rstrip("\n").split("\t")
+                if len(field) < 9:
+                    continue
+                kind = field[2].lower()
+                if kind == "mrna":
+                    flush(contig, strand, segs, target, from_first)
+                    contig, strand, segs = field[0], field[6], []
+                    match = re.search(r"Target=(\S+)\s+(\d+)", field[8])
+                    target = match.group(1) if match else field[8]
+                    from_first = bool(match) and match.group(2) == "1"
+                elif kind == "cds":
+                    segs.append((int(field[3]), int(field[4])))
+                elif kind in ("stop_codon", "stop"):
+                    stops.add((field[0], int(field[3]) if field[6] == "+" else int(field[4]) - 2))
+            flush(contig, strand, segs, target, from_first)
+
+    introns = {k: len(v) for k, v in introns.items()}
+    index = {}
+    for key, found in stranded.items():
+        intervals = sorted((a, b, len(v)) for (a, b), v in found.items())
+        index[key] = ([x[0] for x in intervals], intervals,
+                      max((b - a for a, b, _ in intervals), default=0))
+    return introns, starts, stops, index
+
+
+def miniprot_keys(path):
+    """The CDS chains miniprot's own alignments propose, for `mp_match`.
+
+    Upstream compares against two miniprot genesets, one from the training
+    species and one from a representative set, and takes the stronger of the
+    two. Here there is one protein input and so one set, which is the same
+    question asked once: does this structure agree exactly with where a protein
+    says the coding sequence is.
+    """
+    keys = set()
+    for transcript in read_annotation(path, "miniprot").values():
+        normalised = normalise(transcript)
+        if normalised is not None:
+            keys.add(normalised["key"])
+    return keys
+
+
+def protein_conflicts(structure, index):
+    """Where the protein alignments disagree with this structure.
+
+    extra   -- a hint intron lying wholly inside one CDS segment: the proteins
+               have an intron the model does not.
+    shifted -- a hint intron overlapping a model intron with a different splice
+               site, or crossing an exon boundary without matching any.
+    beyond  -- a hint intron crossing the CDS start or end: the proteins say the
+               gene continues past where the model stops.
+
+    Each also carries the strongest protein support seen in that category.
+    """
+    result = dict(prot_hints_in_span=0, prot_extra=0, prot_extra_max_n=0, prot_shifted=0,
+                  prot_shifted_max_n=0, prot_beyond=0, prot_beyond_max_n=0)
+    key = (structure["contig"], structure["strand"])
+    if key not in index:
+        return result
+    starts, intervals, max_len = index[key]
+    segs = structure["segs"]
+    low, high = segs[0][0], segs[-1][1]
+    model = set(introns_of(structure))
+    i = bisect_left(starts, low - max_len)
+    while i < len(intervals) and intervals[i][0] <= high:
+        a, b, n = intervals[i]
+        i += 1
+        if b < low:
+            continue
+        if a < low or b > high:
+            result["prot_beyond"] += 1
+            result["prot_beyond_max_n"] = max(result["prot_beyond_max_n"], n)
+            continue
+        result["prot_hints_in_span"] += 1
+        if (structure["contig"], a, b) in model:
+            continue
+        if any(x <= a and b <= y for x, y in segs):
+            result["prot_extra"] += 1
+            result["prot_extra_max_n"] = max(result["prot_extra_max_n"], n)
+        else:
+            result["prot_shifted"] += 1
+            result["prot_shifted_max_n"] = max(result["prot_shifted_max_n"], n)
+    return result
+
+
+def codon_positions(structure):
+    """First base of the start codon and of the stop codon, strand-aware."""
+    low, high = structure["segs"][0][0], structure["segs"][-1][1]
+    return (low, high - 2) if structure["strand"] == "+" else (high - 2, low)
+
+
+def detect_diamond_format(path):
+    """'std' or 'full' from the column count, as upstream does."""
+    with open(path, encoding="utf-8") as handle:
+        for line in handle:
+            field = line.rstrip("\n").split("\t")
+            if len(field) < 12:
+                continue
+            if not all(_is_int(v) for v in field[4:10]):
+                break
+            if len(field) >= 14 and _is_int(field[12]) and _is_int(field[13]):
+                return DMD_FORMATS["full"]
+            return DMD_FORMATS["std"]
+    raise ValueError(f"cannot recognise the column layout of {path}")
+
+
+def _is_int(value):
+    try:
+        int(value)
+        return True
+    except ValueError:
+        return False
+
+
+def read_diamond(path, fmt=None):
+    """DIAMOND outfmt 6, any column order. Hits of a query stay in DIAMOND's
+    order, best first.
+
+    Returns {query id: {best, top, n_hits, n_taxa}}. The taxon is the part of
+    the subject id before the first underscore, which is how the released
+    models were trained: on OrthoDB partitions, whose ids are
+    `<taxon>_<protein>`. A database whose ids carry no taxon leaves every hit
+    in one taxon, which is recorded in the run's log rather than guessed at.
+    """
+    columns = (DMD_FORMATS.get(fmt, fmt) or detect_diamond_format(path)).split()
+    out = {}
+    current, top, n_hits, taxa = None, [], 0, set()
+
+    def flush():
+        if current is not None and top:
+            out[current] = {"best": top[0], "top": top, "n_hits": n_hits, "n_taxa": len(taxa)}
+
+    with open(path, encoding="utf-8") as handle:
+        for line in handle:
+            field = line.rstrip("\n").split("\t")
+            if len(field) < len(columns):
+                continue
+            row = {c: (float(v) if c in DMD_NUMERIC else v) for c, v in zip(columns, field)}
+            if row["qseqid"] != current:
+                flush()
+                current, top, n_hits, taxa = row["qseqid"], [], 0, set()
+            n_hits += 1
+            taxa.add(row["sseqid"].split("_")[0])
+            if len(top) < DMD_TOP:
+                top.append(row)
+        flush()
+    return out
+
+
+def diamond_features(hits, qlen_fallback):
+    """Values from one query's hits. qlen falls back to the CDS length where the
+    table carries no qlen column."""
+    best = hits["best"]
+    qlen = best.get("qlen", qlen_fallback)
+    top = hits["top"]
+    have_slen = "slen" in best
+    have_sstart = "sstart" in best
+    return {
+        "dmd_bits": best["bitscore"],
+        "dmd_bits_per_aa": best["bitscore"] / qlen if qlen else "",
+        "dmd_pident": best["pident"],
+        "dmd_n_hits": hits["n_hits"],
+        "dmd_n_taxa": hits["n_taxa"],
+        "dmd_qcov": ((best["qend"] - best["qstart"] + 1) / qlen
+                     if ("qstart" in best and qlen) else ""),
+        "dmd_tcov": ((best["send"] - best["sstart"] + 1) / best["slen"]
+                     if (have_sstart and have_slen) else ""),
+        "dmd_len_ratio": (_median([r.get("qlen", qlen_fallback) / r["slen"]
+                                   for r in top if r.get("slen")]) if have_slen else ""),
+        # Positive: the model has residues to spare at that end, so it starts
+        # too early or stops too late. Negative: residues are missing.
+        "dmd_nterm_offset": (_median([(r["qstart"] - 1) - (r["sstart"] - 1) for r in top])
+                             if have_sstart else ""),
+        "dmd_cterm_offset": (_median([(r.get("qlen", qlen_fallback) - r["qend"])
+                                      - (r["slen"] - r["send"]) for r in top])
+                             if (have_slen and "send" in best) else ""),
+    }
+
+
+DIAMOND_COLUMNS = ("dmd_bits", "dmd_bits_per_aa", "dmd_pident", "dmd_n_hits", "dmd_n_taxa",
+                   "dmd_len_ratio", "dmd_qcov", "dmd_tcov", "dmd_nterm_offset",
+                   "dmd_cterm_offset")
+
+PROTEIN_COLUMNS = ("mp_match", "prot_intron_frac", "prot_intron_min_n", "prot_start",
+                   "prot_stop", "prot_hints_in_span", "prot_extra", "prot_extra_max_n",
+                   "prot_shifted", "prot_shifted_max_n", "prot_beyond", "prot_beyond_max_n")
+
+
+def describe_protein(structures, hints=None, diamond=None, miniprot_keys=None,
+                     min_mult=MIN_MULT):
+    """Fill in the protein values the protein features are derived from.
+
+    Every value is "" where the evidence for it was not given, which is what the
+    feature step turns into NaN; the classifier then routes it as the training
+    did for a candidate with no hit. Call after `describe`.
+
+    `diamond` maps a tool name to that tool's table, because a hit belongs to
+    the transcript that was searched, not to the merged structure: a structure
+    several tools predicted takes the best-scoring hit among its members.
+    """
+    introns_n, starts, stops, index = hints if hints else ({}, set(), set(), {})
+    have_codons = bool(starts or stops)
+    diamond = diamond or {}
+    searched_n = defaultdict(lambda: [0, 0])
+
+    for structure in structures:
+        key = (structure["contig"], structure["strand"], structure["segs"])
+        structure["mp_match"] = "" if miniprot_keys is None else int(key in miniprot_keys)
+
+        if hints:
+            structure.update(protein_conflicts(structure, index))
+            introns = introns_of(structure)
+            counts = [introns_n.get(i, 0) for i in introns]
+            structure["prot_intron_frac"] = (sum(n > 0 for n in counts) / len(counts)
+                                             if counts else "")
+            structure["prot_intron_min_n"] = min(counts) if counts else ""
+            start_pos, stop_pos = codon_positions(structure)
+            structure["prot_start"] = (int((structure["contig"], start_pos) in starts)
+                                       if have_codons else "")
+            structure["prot_stop"] = (int((structure["contig"], stop_pos) in stops)
+                                      if have_codons else "")
+        else:
+            for name in PROTEIN_COLUMNS:
+                if name != "mp_match":
+                    structure[name] = ""
+
+        best = None
+        searched = False
+        for member in structure["members"]:
+            table = diamond.get(member["tool"])
+            if table is None:
+                continue
+            searched = True
+            searched_n[member["tool"]][0] += 1
+            found = table.get(member["orig_id"]) or table.get(member["orig_id"] + ".p1")
+            if found is None:
+                continue
+            searched_n[member["tool"]][1] += 1
+            values = diamond_features(found, structure["cds_len"] // 3 - 1)
+            if best is None or values["dmd_bits"] > best["dmd_bits"]:
+                best = values
+        structure["dmd_searched"] = int(searched) if diamond else ""
+        for name in DIAMOND_COLUMNS:
+            structure[name] = "" if best is None else best.get(name, "")
+        structure["dmd_hit"] = "" if not diamond else int(best is not None)
+
+    return {tool: tuple(counts) for tool, counts in searched_n.items()}
+
+
+def protein_rescuable(structure, min_cov, min_intron_frac):
+    """Whether a structure can carry a locus the classifier closed, on protein
+    evidence: two CDS exons or more, a best hit covering at least `min_cov` of
+    both the candidate and the protein, and protein hints for at least
+    `min_intron_frac` of its introns. Evidence that was never measured never
+    qualifies."""
+    values = (structure.get("dmd_qcov", ""), structure.get("dmd_tcov", ""),
+              structure.get("prot_intron_frac", ""))
+    if len(structure["segs"]) < 2 or any(v == "" or v is None for v in values):
+        return False
+    return (values[0] >= min_cov and values[1] >= min_cov
+            and values[2] >= min_intron_frac)
+
+
+def diamond_rescuable(structure, p, min_cov, min_taxa, min_p):
+    """The same for DIAMOND evidence alone: a best hit covering at least
+    `min_cov` of both sides, hits in at least `min_taxa` taxa, and P at least
+    `min_p`. Taxa need a database whose ids carry a taxon."""
+    values = (structure.get("dmd_qcov", ""), structure.get("dmd_tcov", ""),
+              structure.get("dmd_n_taxa", ""))
+    if any(v == "" or v is None for v in values):
+        return False
+    return (values[0] >= min_cov and values[1] >= min_cov
+            and values[2] >= min_taxa and p >= min_p)
+
+
 PROTEIN_FEATURES = (
     "mp_match", "prot_intron_frac", "prot_intron_min_n", "prot_start", "prot_stop",
     "prot_hints_in_span", "prot_extra", "prot_shifted", "prot_beyond", "dmd_hit",
@@ -469,9 +806,12 @@ PROTEIN_FEATURES = (
 def features(structures, groups=None):
     """One feature dict per structure, in `structures` order.
 
-    Protein and DIAMOND features are not computed: this pipeline has no protein
-    evidence in the tier 1 path, so they stay NaN and `required_features`
-    rejects a model that needs them.
+    A protein feature is NaN where `describe_protein` left its value empty,
+    which is how the training reports recorded a candidate with no hit, so the
+    classifier routes it the way it was taught to. A run with no protein
+    evidence at all leaves the whole group NaN, which is the one combination
+    no released model was trained for; `docs/combine.md` records what that
+    costs.
     """
     groups = groups if groups is not None else by_cluster(structures)
     out = []
@@ -495,7 +835,16 @@ def features(structures, groups=None):
         mult = _num(structure["rna_min_mult"])
         f["log_mult"] = NAN if _isnan(mult) else math.log1p(mult)
         for name in PROTEIN_FEATURES:
-            f[name] = NAN
+            f[name] = _num(structure.get(name, ""))
+        f["mp_match"] = _num(structure.get("mp_match", ""))
+        hits = _num(structure.get("dmd_n_hits", ""))
+        taxa = f["dmd_n_taxa"]
+        f["hits_per_taxon"] = (NAN if (_isnan(hits) or _isnan(taxa))
+                               else (hits / taxa if taxa else (math.inf if hits > 0 else NAN)))
+        ratio = _num(structure.get("dmd_len_ratio", ""))
+        # How far the candidate's length is from its hits', either way: a model
+        # twice as long and one half as long are both wrong by the same amount.
+        f["lr_dev"] = NAN if _isnan(ratio) else abs(math.log(min(max(ratio, 0.01), 100.0)))
         out.append(f)
 
     # The run's own depth reference: the median log_mult over the structures
@@ -511,6 +860,15 @@ def features(structures, groups=None):
         max_ntools = max(f["ntools"] for f in fs)
         max_len = _aggregate([f["cds_len"] for f in fs], max)
         max_rna_frac = _aggregate([f["rna_frac"] for f in fs], max)
+        min_lr_dev = _aggregate([f["lr_dev"] for f in fs], min)
+        max_pif = _aggregate([f["prot_intron_frac"] for f in fs], max)
+        max_hit = _aggregate([f["dmd_hit"] for f in fs], max)
+        max_bits = _aggregate([_num(s["dmd_bits"]) if "dmd_bits" in s else NAN
+                               for s in members], max)
+        for structure, f in zip(members, fs):
+            bits = _num(structure.get("dmd_bits", ""))
+            f["dmd_bits_rel_cluster"] = (NAN if _isnan(max_bits) or max_bits == 0
+                                         else (0.0 if _isnan(bits) else bits / max_bits))
         for f in fs:
             f["cl_n"] = float(len(fs))
             f["cl_maxtier"] = max_tier
@@ -521,6 +879,10 @@ def features(structures, groups=None):
             f["log_mult_rel"] = f["log_mult"] - reference
             f["rna_frac_rel"] = ((1.0 if _isnan(f["rna_frac"]) else f["rna_frac"])
                                  - (1.0 if _isnan(max_rna_frac) else max_rna_frac))
+            f["lr_dev_rel"] = f["lr_dev"] - min_lr_dev
+            f["pif_rel"] = ((0.0 if _isnan(f["prot_intron_frac"]) else f["prot_intron_frac"])
+                            - (0.0 if _isnan(max_pif) else max_pif))
+            f["cl_has_hit"] = max_hit
     return out
 
 
@@ -553,17 +915,26 @@ STRUCTURE_FEATURES = (
 )
 
 
+COMPUTED_FEATURES = STRUCTURE_FEATURES + PROTEIN_FEATURES
+
+
 def required_features(clf):
     """The model's features this pipeline does not compute at all.
 
-    Handing a model NaN for a whole group it was trained to split on does not
-    degrade gracefully: in training NaN meant "this candidate has no protein
-    hit", not "no protein search was run", so every candidate is scored as the
-    worst case and whole loci drop out. Measured on the vendored model: protein
-    and DIAMOND features are 36% of its split nodes, and blanking them costs
-    about 5% of the loci.
+    A drift check, and it must stay empty: a feature the pipeline never writes
+    reaches the classifier as NaN on every candidate, which is not the same as
+    the NaN it was trained on. In training NaN meant "this candidate has no
+    hit"; a whole group left blank means "nothing was searched", and the model
+    cannot tell the two apart, so it scores every candidate as the worst case
+    and whole loci drop out.
+
+    That is why the protein group is computed rather than blanked whenever the
+    run has protein evidence. It is 23 of the 47 features of the released model
+    and 36% of its split nodes; blanking it costs about 5% of the loci, which
+    `docs/combine.md` records for the one combination -- RNA-seq without a
+    protein database -- that no released model covers.
     """
-    return [name for name in clf["features"] if name not in STRUCTURE_FEATURES]
+    return [name for name in clf["features"] if name not in COMPUTED_FEATURES]
 
 
 def predict(clf, feature_dicts):
@@ -633,32 +1004,56 @@ def rna_rescuable(structure, min_introns, min_cov, min_p):
     return fraction >= 1.0 and coverage >= min_cov and structure["p"] >= min_p
 
 
-def select(structures, probabilities, t_locus, t_iso, rescue=None):
+# Upstream's order. Where a locus qualifies for more than one, the stronger
+# evidence names the reason, so a report can be read without knowing that the
+# others also fired.
+RESCUE_ORDER = ("protein", "diamond", "rna")
+
+
+def select(structures, probabilities, t_locus, t_iso, rescue=None,
+           protein_rescue=None, diamond_rescue=None):
     """Mark each structure kept or not.
 
     Per locus: the best P becomes the gene if it reaches t_locus, the rest
     become isoforms at t_iso. A locus below the threshold is still kept when a
-    candidate qualifies for the RNA-seq rescue, and that candidate becomes the
-    gene -- `rescue` is (min_introns, min_cov, min_p), or None to disable.
+    candidate qualifies for a rescue, and that candidate becomes the gene.
+
+    `rescue` is (min_introns, min_cov, min_p) for the reads, `protein_rescue`
+    is (min_cov, min_intron_frac), `diamond_rescue` is (min_cov, min_taxa,
+    min_p); None disables one. Each is tried in RESCUE_ORDER, and the first
+    that finds a candidate names the reason.
     """
     for structure, p in zip(structures, probabilities):
         structure["p"] = float(p)
+    tests = {
+        "protein": (None if protein_rescue is None
+                    else lambda s: protein_rescuable(s, *protein_rescue)),
+        "diamond": (None if diamond_rescue is None
+                    else lambda s: diamond_rescuable(s, s["p"], *diamond_rescue)),
+        "rna": None if rescue is None else lambda s: rna_rescuable(s, *rescue),
+    }
     for members in by_cluster(structures).values():
         members.sort(key=lambda s: (-s["p"], s["_ix"]))
-        open_locus, rescued = members[0]["p"] >= t_locus, False
-        if not open_locus and rescue is not None:
-            candidate = next((s for s in members if rna_rescuable(s, *rescue)), None)
-            if candidate is not None:
-                members.remove(candidate)
-                members.insert(0, candidate)
-                open_locus = rescued = True
+        open_locus, rescued = members[0]["p"] >= t_locus, None
+        if not open_locus:
+            for kind in RESCUE_ORDER:
+                test = tests[kind]
+                if test is None:
+                    continue
+                candidate = next((s for s in members if test(s)), None)
+                if candidate is not None:
+                    members.remove(candidate)
+                    members.insert(0, candidate)
+                    open_locus, rescued = True, kind
+                    break
         for rank, structure in enumerate(members):
             structure["rank"] = rank + 1
             if not open_locus:
                 structure["keep"], structure["why"] = False, "locus_below_threshold"
             elif rank == 0:
                 structure["keep"] = True
-                structure["why"] = "primary_rna_rescue" if rescued else "primary"
+                structure["why"] = ("primary" if rescued is None
+                                    else f"primary_{rescued}_rescue")
             elif structure["p"] >= t_iso:
                 structure["keep"], structure["why"] = True, "isoform"
             else:

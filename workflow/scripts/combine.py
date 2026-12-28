@@ -10,17 +10,24 @@ P(this structure is exactly a reference CDS). Per locus the best candidate
 becomes the gene above the model's locus threshold and the rest become isoforms
 above its isoform threshold.
 
-PROTEIN EVIDENCE IS DELIBERATELY ABSENT, AND IT COSTS SOMETHING
---------------------------------------------------------------
-None of the four models upstream ships covers "RNA-seq but no protein
-database", which is this mode (resources/combiner/README.md). We run the full
-evidence model with its 23 protein and DIAMOND features missing, which is a
-decision with a measured price: on upstream's own 300-candidate fixture for our
-regression genome, 166 loci become 157, and the 157 keep the same primary
-structure. So the price is genes that never open, not wrong genes, and turning
-the protein path on later buys them back. `combine.protein_evidence` is the
-switch that will carry that, and leaving it at `none` says so in the log rather
-than letting a silent NaN look like a complete run.
+PROTEIN EVIDENCE
+----------------
+With `combine.protein_evidence: diamond` and proteins in the sample table, the
+23 protein and DIAMOND features are computed and the released model runs on the
+vector it was trained on. Without them the same model runs with that group NaN,
+which is the one combination no released model covers
+(resources/combiner/README.md), at a measured price: on upstream's own
+300-candidate fixture for our regression genome, 166 loci become 157, and the
+157 keep the same primary structure. So the price is genes that never open
+rather than wrong genes, and the protein path buys them back.
+
+Protein evidence needs the reads to have an effect, which is worth stating
+plainly. Without RNA-seq there is no second candidate source, so every locus
+holds exactly one structure and the selector could only ever drop it, never
+improve it. Upstream does not put miniprot's own models in the candidate pool
+-- they are the reference the mp_match feature compares against -- and giving
+them a tool slot of their own is the open question in docs/roadmap.md. So a
+protein-only run passes the prediction through and says so.
 
 The thresholds stay at the model's own values. Lowering the locus threshold
 recovers most of those loci, but nothing in that fixture says whether what it
@@ -153,7 +160,7 @@ def count_genes(path):
                for line in Path(path).read_text(encoding="utf-8").splitlines())
 
 
-def check_inputs(predictions, protein_hints):
+def check_inputs(predictions):
     if not predictions:
         raise SystemExit("combine received no predictions at all.")
     if len(predictions) > 1:
@@ -163,36 +170,53 @@ def check_inputs(predictions, protein_hints):
             f"ab initio predictor plus the transcript candidates; a second "
             f"predictor needs its slot in the feature vector decided first "
             f"(docs/roadmap.md).")
-    if protein_hints:
-        raise SystemExit(
-            "combine received protein hints, but the selector runs without "
-            "protein features (see this script's docstring). Using the hints "
-            "would need the protein feature group implemented; ignoring them "
-            "silently would make this look like an evidence-complete run. "
-            "Set combine.protein_evidence when that lands, or drop the "
-            "proteins column from the sample table.")
+
+
+def protein_evidence(inputs, params):
+    """(hints, diamond tables) for `describe_protein`, or (None, None).
+
+    A table is keyed by tool name, because a hit belongs to the transcript that
+    was searched: `diamond_tools` names them in the order the paths came in.
+    """
+    hints = None
+    if inputs.get("hints"):
+        hints = core.read_protein_hints([inputs.hints])
+        introns, starts, stops, _ = hints
+        print(f"protein hints: {len(introns)} introns, {len(starts)} start and "
+              f"{len(stops)} stop positions from miniprot", file=sys.stderr)
+    tables = None
+    paths = inputs.get("diamond")
+    if paths:
+        paths = [paths] if isinstance(paths, str) else list(paths)
+        tools = list(getattr(params, "diamond_tools", None) or [])
+        if len(tools) != len(paths):
+            raise SystemExit(
+                f"combine got {len(paths)} DIAMOND tables for {len(tools)} tool "
+                f"names. The table has to be matched to the geneset it was "
+                f"built from, or its hits reach the wrong candidates.")
+        tables = {tool: core.read_diamond(path) for tool, path in zip(tools, paths)}
+    return hints, tables
 
 
 def main(snakemake):
     inputs, params = snakemake.input, snakemake.params
     predictions = list(inputs.predictions) if not isinstance(inputs.predictions, str) \
         else [inputs.predictions]
-    check_inputs(predictions, inputs.get("hints"))
+    check_inputs(predictions)
     target = Path(snakemake.output.gff)
     options = dict(snakemake.config["combine"])
 
     transcripts = inputs.get("transcripts")
     if not transcripts:
+        if inputs.get("hints") or inputs.get("diamond"):
+            print("combine: protein evidence was given but there are no reads, "
+                  "so every locus holds one candidate and the selector could "
+                  "only drop it. The prediction passes through unchanged; see "
+                  "this script's docstring.", file=sys.stderr)
         shutil.copyfile(predictions[0], target)
         genes = count_genes(target)
         result = summary(False, Counter(genes=genes, tiberius=genes))
     else:
-        if str(options.get("protein_evidence", "none")).lower() != "none":
-            raise SystemExit(
-                f"combine.protein_evidence is "
-                f"{options['protein_evidence']!r}, which is not implemented. The "
-                f"protein feature group is the one part of the vector this "
-                f"pipeline does not compute; see the script docstring.")
         clf = core.load_classifier(options["classifier"])
         pool = core.build_pool([("tiberius", predictions[0]),
                                 ("td2", inputs.transcript_orfs)])
@@ -211,33 +235,51 @@ def main(snakemake):
             chains=core.read_chains([transcripts]) if params.long_reads else None,
             min_mult=int(options["min_mult"]),
         )
+        hints, tables = protein_evidence(inputs, params)
+        matched = core.describe_protein(
+            structures, hints=hints, diamond=tables,
+            miniprot_keys=core.miniprot_keys(inputs.hints) if hints else None)
+        for tool, (searched, hit) in sorted(matched.items()):
+            print(f"DIAMOND {tool}: {hit}/{searched} transcripts have a hit "
+                  f"({hit / max(searched, 1):.1%})", file=sys.stderr)
+        if tables and not any(hit for _, hit in matched.values()):
+            print("WARNING: not one DIAMOND query id matched a candidate "
+                  "transcript id. The table is being joined on the transcript "
+                  "ids of the geneset it was built from; check the FASTA "
+                  "headers against the GFF.", file=sys.stderr)
+
         groups = core.by_cluster(structures)
         vectors = core.features(structures, groups)
-        unexpected = [n for n in core.required_features(clf)
-                      if n not in core.PROTEIN_FEATURES]
+        unexpected = core.required_features(clf)
         if unexpected:
             raise SystemExit(
                 f"the classifier needs features this pipeline does not compute: "
-                f"{unexpected}. Only the protein group is knowingly missing; "
-                f"anything else means the model and the feature code have "
+                f"{unexpected}. That means the model and the feature code have "
                 f"drifted apart, and a NaN there would be scored as a real "
-                f"value.")
+                f"value rather than as missing evidence.")
+        state = ("present" if tables else
+                 "absent (expect about 5% fewer loci than an "
+                 "evidence-complete run)")
         print(f"selector: {Path(options['classifier']).name}, "
               f"{len(clf['features'])} features, {len(pool)} candidates in "
-              f"{len(groups)} loci; protein features absent by decision "
-              f"(expect about 5% fewer loci than an evidence-complete run)",
-              file=sys.stderr)
+              f"{len(groups)} loci; protein evidence {state}", file=sys.stderr)
         probabilities = core.predict(clf, vectors)
         if params.long_reads:
             probabilities = [core.chain_adjust(p, s["chain_support"])
                              for p, s in zip(probabilities, structures)]
         rescue = options.get("rescue_rna") or {}
         introns = rescue.get("introns")
+        prot = options.get("rescue_protein") or {}
+        dmd = options.get("rescue_diamond") or {}
         core.select(structures, probabilities,
                     t_locus=float(options["t_locus"] or clf["t_locus"]),
                     t_iso=float(options["t_iso"] or clf["t_iso"]),
                     rescue=None if introns is None else
-                    (int(introns), float(rescue["cov"]), float(rescue["p"])))
+                    (int(introns), float(rescue["cov"]), float(rescue["p"])),
+                    protein_rescue=None if not (hints and prot.get("cov")) else
+                    (float(prot["cov"]), float(prot["intron_frac"])),
+                    diamond_rescue=None if not (tables and dmd.get("cov")) else
+                    (float(dmd["cov"]), int(dmd["taxa"]), float(dmd["p"])))
         counts = write_gff3(structures, target)
         result = summary(True, counts, candidates=len(pool), loci=len(groups))
 

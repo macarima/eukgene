@@ -170,15 +170,30 @@ hardware:
 # Without RNA-seq none of this runs and final.gff3 is the ab initio prediction,
 # unchanged.
 combine:
-  # Which of the vendored models to score with. The shipped default is
-  # upstream's full evidence model; its 23 protein and DIAMOND features are not
-  # computed here, which is a decision with a measured cost
-  # (resources/combiner/README.md), not an oversight.
+  # Which of the vendored models to score with: upstream's full evidence model,
+  # which is the right one whether or not protein evidence is present. With it
+  # the vector is complete; without it the 23 protein and DIAMOND features are
+  # NaN, at a measured cost (resources/combiner/README.md).
   classifier: resources/combiner/combiner_classifier_v1.json
-  # none | miniprot. Only `none` is implemented. With `miniprot` the protein
-  # feature group would be computed and those loci come back; the switch exists
-  # so that turning it on is a configuration change rather than surgery.
+  # none | diamond. `diamond` searches each candidate geneset's proteins
+  # against the proteins named in the sample table and computes the protein
+  # feature group, which is what the released model was trained on.
+  #
+  # Off by default for one reason only, and it is not accuracy: DIAMOND is
+  # GPL-3 and the first copyleft tool in the bundle, so the pinned source and
+  # our patch have to ship beside the installer. A run that pulls it in should
+  # say so rather than acquire it by having a column filled in.
+  #
+  # It needs RNA-seq to have an effect. Without reads there is no second
+  # candidate source, every locus holds one structure, and the selector could
+  # only drop it; a protein-only run passes the prediction through and logs
+  # that it did.
   protein_evidence: none
+  # Candidate hits kept per query, and the e-value cut. DIAMOND's --sensitive
+  # mode: the features read a median over the top hits, so a fast search that
+  # misses distant homologues would change the features, not just the speed.
+  dmd_max_target_seqs: 25
+  dmd_evalue: 1.0e-5
   # null = the model file's own thresholds. Do not tune these against agreement
   # with another run: the locus threshold decides how many genes exist, and
   # only a reference annotation can say whether a lower one is right.
@@ -205,6 +220,26 @@ combine:
     introns: 1          # null = off. 1 means a single-exon gene is never rescued.
     cov: 1.0
     p: 0.10
+
+  # The same idea on protein evidence, both upstream's rules with upstream's own
+  # values, and both off by default: they rescue loci the model closed, and
+  # nothing has yet measured on a reference whether what they recover is right.
+  # Turning one on is how to find out. Where several qualify the order is
+  # protein, then diamond, then rna, so the reason names the strongest.
+  #
+  # protein: a best hit covering `cov` of both the candidate and the protein,
+  # and protein hints for `intron_frac` of its introns.
+  rescue_protein:
+    cov: null           # null = off. Upstream's value is 0.9.
+    intron_frac: 1.0
+  # diamond: a best hit covering `cov` of both sides, hits in `taxa` distinct
+  # taxa, and a probability of at least `p`. `taxa` needs a database whose ids
+  # are <taxon>_<protein>, as the OrthoDB partitions are; with any other id
+  # layout every hit counts as one taxon and this can never fire.
+  rescue_diamond:
+    cov: null           # null = off. Upstream's value is 0.9.
+    taxa: 3
+    p: 0.15
 
   # Shortest protein, in amino acids, that a transcript reading frame may encode
   # to enter the candidate pool. TD2's convention, whose slot these candidates

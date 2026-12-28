@@ -128,6 +128,28 @@ miniprot:
       doi     = {10.1093/bioinformatics/btad014}
     }
 
+diamond:
+  rules: [diamond_db, diamond_search]
+  plain: >-
+    Buchfink BJ, Reuter K, Drost HG. Sensitive protein alignments at
+    tree-of-life scale using DIAMOND. Nature Methods. 2021;18:366-368.
+    doi:10.1038/s41592-021-01101-x
+  # checked: DIAMOND CITATION.cff (which names this paper for v2.2.9) and the
+  # Publications list in its README. The 2026 DeepClust paper there is for
+  # clustering, which this pipeline does not use, and the 2015 paper is the one
+  # upstream asks for only up to v0.9.25.
+  verified: true
+  bibtex: |
+    @article{buchfink2021diamond,
+      author  = {Buchfink, Benjamin J. and Reuter, Klaus and Drost, Hajk-Georg},
+      title   = {Sensitive protein alignments at tree-of-life scale using {DIAMOND}},
+      journal = {Nature Methods},
+      volume  = {18},
+      pages   = {366--368},
+      year    = {2021},
+      doi     = {10.1038/s41592-021-01101-x}
+    }
+
 stringtie2:
   rules: [rna_assemble]
   plain: >-
