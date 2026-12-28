@@ -129,6 +129,11 @@ fn scan_genome(path: PathBuf) -> Answer<genome::Summary> {
     genome::scan(&path).map(|s| s.summary)
 }
 
+#[tauri::command(async)]
+fn check_proteins(path: PathBuf) -> Answer<()> {
+    genome::check_proteins(&path)
+}
+
 fn snakemake(app: &AppHandle) -> Answer<Command> {
     let engine = engine();
     let scripts = engine.join("env").join(if cfg!(windows) { "Scripts" } else { "bin" });
@@ -154,7 +159,8 @@ fn analyze(app: AppHandle, settings: Settings) -> Answer<()> {
     let dir = settings.dir();
     let saved = dir.join("eukgene.json");
     let text = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
-    if dir.exists() && std::fs::read_to_string(&saved).ok().as_deref() != Some(&text) {
+    let same = |old: String| serde_json::from_str::<Settings>(&old).is_ok_and(|old| old == settings);
+    if dir.exists() && !std::fs::read_to_string(&saved).is_ok_and(same) {
         return Err("exists".into());
     }
     let new = !dir.exists();
@@ -222,6 +228,12 @@ fn show_folder(app: AppHandle, state: State<App>) -> Answer<()> {
     use tauri_plugin_opener::OpenerExt;
     let dir = state.shown.lock().unwrap().as_ref().ok_or("not_analysis")?.dir();
     app.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn show_licenses(app: AppHandle) -> Answer<()> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener().open_path(shipped(&app, "licenses")?.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
 }
 
 /// result://localhost/NAME: the files of the shown analysis, for the genome browser.
@@ -306,7 +318,8 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            status, install, scan_genome, analyze, stop, chunks, open_analysis, show_folder
+            status, install, scan_genome, check_proteins, analyze, stop, chunks, open_analysis, show_folder,
+            show_licenses
         ])
         .run(tauri::generate_context!())
         .expect("the window could not be opened");

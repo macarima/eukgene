@@ -127,6 +127,30 @@ pub fn prepare(path: &Path, rewritten: &Path, fai: &Path) -> Result<(PathBuf, Su
     Ok((used, result.summary))
 }
 
+/// Checks the start of a protein FASTA. DNA is refused: it is the likely mistake.
+pub fn check_proteins(path: &Path) -> Result<(), String> {
+    let (input, _) = open(path).map_err(|e| format!("read:{e}"))?;
+    let (mut started, mut letters, mut dna) = (false, 0, 0);
+    for line in input.take(1 << 20).split(b'\n') {
+        let line = line.map_err(|e| format!("read:{e}"))?;
+        let text = line.trim_ascii();
+        if text.first() == Some(&b'>') {
+            started = true;
+        } else if !started && !text.is_empty() {
+            return Err("not_fasta".into());
+        } else {
+            letters += text.len();
+            dna += text.iter().filter(|b| b"ACGTUN".contains(&b.to_ascii_uppercase())).count();
+        }
+    }
+    match letters {
+        _ if !started => Err("not_fasta".into()),
+        0 => Err("empty".into()),
+        _ if dna * 10 > letters * 9 => Err("not_protein".into()),
+        _ => Ok(()),
+    }
+}
+
 fn rewrite(from: &Path, to: &Path) -> io::Result<()> {
     let (mut input, _) = open(from)?;
     let mut out = BufWriter::with_capacity(1 << 20, File::create(to)?);
@@ -195,6 +219,17 @@ mod tests {
             assert_eq!(used, out);
             assert_eq!(summary.bases, 9);
             assert_eq!(std::fs::read(&out).unwrap(), b">a\nACACGTA\n>b\nGG\n");
+        }
+    }
+
+    #[test]
+    fn proteins_are_told_from_dna() {
+        for (text, answer) in [
+            (&b">p\nMKVLWQERTYACDEF\n"[..], Ok(())), (b">c\nACGTACGTNN\n", Err("not_protein".to_string())),
+            (b"MKV", Err("not_fasta".into())), (b">p\n", Err("empty".into())),
+        ] {
+            let (_d, p) = write(text);
+            assert_eq!(check_proteins(&p), answer);
         }
     }
 

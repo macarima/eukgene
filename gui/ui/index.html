@@ -43,7 +43,7 @@
   <fieldset>
     <legend data-t="rna"></legend>
     <p class="hint" data-t="rna_hint"></p>
-    <ol id="reads"></ol>
+    <ol id="reads" class="files"></ol>
     <button type="button" id="reads-pick" data-t="add_files"></button>
     <div id="reads-options" hidden>
       <label><input type="radio" name="kind" value="paired" checked> <span data-t="paired"></span></label>
@@ -51,6 +51,12 @@
       <label><input type="radio" name="kind" value="long"> <span data-t="long"></span></label>
       <p id="pairs" class="hint"></p>
     </div>
+  </fieldset>
+  <fieldset>
+    <legend data-t="proteins"></legend>
+    <p class="hint" data-t="proteins_hint"></p>
+    <ol id="proteins" class="files"></ol>
+    <button type="button" id="proteins-pick" data-t="add_files"></button>
   </fieldset>
   <div class="field">
     <label for="name" data-t="name"></label>
@@ -86,5 +92,6 @@
   <div id="igv"></div>
 </section>
 </main>
+<footer><button id="licenses" data-t="licenses"></button></footer>
 </body>
 </html>

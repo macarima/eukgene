@@ -27,7 +27,7 @@ function Get-Archive($url, $to) {
     Invoke-WebRequest $url -OutFile $to -UseBasicParsing
 }
 
-$needed = 'minimap2', 'miniprot', 'samtools', 'stringtie', 'gffcompare', 'gffread', 'Red', 'fastp'
+$needed = 'minimap2', 'miniprot', 'samtools', 'stringtie', 'gffcompare', 'gffread', 'fastp'
 $missing = $needed | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Tools "$_.exe")) }
 if ($missing) { throw "Not found in ${Tools}: $($missing -join ', ')" }
 
@@ -39,7 +39,7 @@ New-Item -ItemType Directory -Force "$Dir\bin" | Out-Null
 $Dir = (Resolve-Path -LiteralPath $Dir).ProviderPath
 
 Write-Host '1/4 Tools'
-foreach ($t in $needed) { Copy-Item -LiteralPath (Join-Path $Tools "$t.exe") "$Dir\bin\" -Force }
+foreach ($t in $needed + 'diamond', 'Red' | Where-Object { Test-Path -LiteralPath (Join-Path $Tools "$_.exe") }) { Copy-Item -LiteralPath (Join-Path $Tools "$t.exe") "$Dir\bin\" -Force }
 
 Write-Host '2/4 Python'
 # uv brings its own Python, so an installed one is neither needed nor changed.

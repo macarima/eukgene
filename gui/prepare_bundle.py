@@ -13,11 +13,13 @@ pipeline = bundle / "pipeline"
 skip = shutil.ignore_patterns("__pycache__", "*.pyc", "native")
 for name in ("workflow", "config", "resources", "windows"):
     shutil.copytree(repo / name, pipeline / name, ignore=skip)
+shutil.copytree(repo / "licenses", bundle / "licenses")
 for name in ("LICENSE", "THIRD_PARTY_LICENSES.md"):
     shutil.copy2(repo / name, bundle / name)
 tools = bundle / "tools"
 tools.mkdir()
 for exe in Path(sys.argv[1]).glob("*.exe"):
-    shutil.copy2(exe, tools)
+    if exe.stem != "Red":  # no licence to redistribute it, see THIRD_PARTY_LICENSES.md
+        shutil.copy2(exe, tools)
 if not any(tools.iterdir()):
     sys.exit(f"no .exe files in {sys.argv[1]}")
