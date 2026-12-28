@@ -18,10 +18,10 @@ rule combine:
         long_reads = lambda w: rna_read_type() == "long",
         # In the same order as `predictions`, so each geneset reaches
         # the candidate slot the classifier trained it in.
-        predictors = PREDICTORS,
+        predictors = lambda w: sample_predictors(w.sample),
         # The switch is a param, not an input filter: the evidence
         # tables are built either way and only the verdict is withheld.
-        enabled = lambda w: combine_enabled(),
+        enabled = lambda w: combine_enabled(w.sample),
         # Which candidate geneset each DIAMOND table was built from, in the
         # order the tables arrive. A hit reaching the wrong candidates would
         # not fail, it would just be wrong.

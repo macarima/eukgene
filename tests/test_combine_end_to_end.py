@@ -267,16 +267,14 @@ def test_rna_seq_recovers_genes_the_prediction_got_wrong(tmp_path):
     assert all("origin=" in l and "rna_support=" in l for l in attributes)
 
 
-def test_the_selector_is_off_until_it_is_asked_for(tmp_path):
-    """With combine.enabled false -- the shipped default -- final.gff3 is the
-    prediction byte for byte, while the evidence is still computed.
+def test_the_selector_is_off_when_it_is_switched_off(tmp_path):
+    """With combine.enabled false, final.gff3 is the prediction byte for byte
+    while the evidence is still computed.
 
-    The default is a measurement: on the regression genome the selector at the
-    published threshold deleted 880 genes the prediction had exactly right,
-    because the model splits on `by_tiberius`, `by_vipsania`, `by_drusilla` and
-    `by_td2` and this pipeline fills two of those four slots. Shipping it on
-    would make a run with RNA-seq worse than one without, which is the opposite
-    of what a user giving us reads expects.
+    The shipped default is `auto`, which is on for a sample with reads, so this
+    is the explicit override rather than the default. What it pins is that the
+    switch withholds the verdict and not the evidence: turning it on afterwards
+    costs no extra alignment.
     """
     rng = random.Random(11)
     genome, genes = build_genome(rng)
@@ -301,7 +299,7 @@ def test_the_selector_is_off_until_it_is_asked_for(tmp_path):
     prediction.parent.mkdir(parents=True, exist_ok=True)
     write_prediction(prediction, genes, rng)
     run_snakemake(table, work, [work / "toy" / "final.gff3"],
-                  "combine={min_aa: 30}")
+                  "combine={min_aa: 30, enabled: false}")
 
     final = work / "toy" / "final.gff3"
     assert structures_in(final) == structures_in(prediction)
@@ -376,7 +374,7 @@ def test_the_selector_refuses_to_run_with_two_empty_slots(tmp_path):
         ["snakemake", "--cores", "1", "-n",
          "--config", f"test_set={table.as_posix()}",
          f"workdir={(tmp_path / 'results').as_posix()}",
-         "combine={enabled: true}",
+         "combine={enabled: true}", "predictors={active: [tiberius]}",
          "--", (tmp_path / "results" / "toy" / "final.gff3").as_posix()],
         cwd=ROOT, env={**os.environ, "PYTHONUTF8": "1"},
         capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -404,3 +402,40 @@ def test_a_gene_no_read_touched_is_not_credited_to_rna_seq(tmp_path):
     assert not any("rnaseq_added" in line or "rnaseq_replaced" in line
                    for line in (source / "combine.py").read_text(
                        encoding="utf-8").splitlines())
+
+
+def test_a_sample_with_no_reads_keeps_the_prediction_and_skips_the_rest(tmp_path):
+    """`auto`, the shipped default: on with reads, off without.
+
+    Two things are pinned here. A sample with no RNA-seq gets the ab initio
+    prediction unchanged -- with two of four candidate slots empty the selector
+    deletes genes the prediction had right, 880 of them on the regression
+    genome. And the second predictor is not built for that sample, because
+    nothing would read its geneset: that is hours of annotation, not a tidy-up.
+    """
+    rng = random.Random(11)
+    genome, genes = build_genome(rng)
+    data = tmp_path / "data"
+    data.mkdir()
+    write_fasta(data / "genome.fa", genome)
+    table = data / "samples.tsv"
+    table.write_text(
+        "sample\tspecies\tclade\tmodel_cfg\tgenome_mb\tfasta\trnaseq\n"
+        f"toy\tToy\tFungi\tfungi\t1\t{(data / 'genome.fa').as_posix()}\t\n",
+        encoding="utf-8")
+
+    work = tmp_path / "results"
+    done = subprocess.run(
+        ["snakemake", "--cores", "1", "-n", "--config",
+         f"test_set={table.as_posix()}", f"workdir={work.as_posix()}",
+         "--", (work / "toy" / "final.gff3").as_posix()],
+        cwd=ROOT, env={**os.environ, "PYTHONUTF8": "1"},
+        capture_output=True, text=True, encoding="utf-8", errors="replace")
+    assert done.returncode == 0, done.stdout[-1500:] + done.stderr[-4000:]
+    plan = done.stdout + done.stderr
+    assert "predict/vipsania" not in plan.replace("\\", "/"), \
+        "a geneset nobody reads must not be built"
+    assert "predict/tiberius" in plan.replace("\\", "/")
+    # And the run says which way auto went, per sample, rather than leaving it
+    # to be discovered in the output.
+    assert "combine.enabled: auto -> off" in plan and "toy" in plan

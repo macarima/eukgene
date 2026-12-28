@@ -1156,15 +1156,20 @@ def test_every_candidate_geneset_is_searched_with_diamond():
             "PREDICTORS": predictors,
             "protein_evidence_on": lambda s: evidence,
             "has_rnaseq": lambda s: rnaseq,
+            # The selector is on exactly when the sample has reads, which is
+            # also what decides how many genesets exist to search.
+            "combine_enabled": lambda s=None: rnaseq,
+            "sample_predictors": lambda s: (list(predictors) if rnaseq
+                                            else list(predictors[:1])),
         }
         exec(compile(source[start:end], "common.smk", "exec"), scope)
         return scope["diamond_tools"]("s")
 
     assert tools_for(["tiberius"]) == ["tiberius", "td2"]
     assert tools_for(["tiberius", "vipsania"]) == ["tiberius", "vipsania", "td2"]
-    # Without reads there are no transcript ORFs to search.
-    assert tools_for(["tiberius", "vipsania"], rnaseq=False) == \
-        ["tiberius", "vipsania"]
+    # Without reads there are no transcript ORFs to search, and the second
+    # predictor does not run at all, so there is nothing of its to search for.
+    assert tools_for(["tiberius", "vipsania"], rnaseq=False) == ["tiberius"]
     assert tools_for(["tiberius"], evidence=False) == []
 
     # And the geneset map has to cover exactly those names, or the rule that

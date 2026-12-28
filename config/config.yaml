@@ -17,11 +17,14 @@ workdir: results
 # largely complementary. The structures here carry a predictor dimension so that
 # adding one is configuration, not surgery.
 #
-# `active` lists which predictors a run produces output for. One name is the
-# ordinary case; two is how a comparison or a combined run is set up.
+# `active` lists which predictors a run produces output for. Both are listed by
+# default because the selector needs a third candidate slot filled to be worth
+# switching on (see combine.enabled below). A sample with no RNA-seq runs only
+# the first name: with the selector off nothing would read the rest.
 predictors:
   active:
     - tiberius
+    - vipsania
 
   tiberius:
     # Model config name as understood by `tiberius.py --model_cfg`.
@@ -193,22 +196,26 @@ hardware:
 # becomes the gene. See docs/combine.md.
 #
 # Without RNA-seq none of this runs and final.gff3 is the ab initio prediction,
-# unchanged.
+# unchanged -- and the second predictor is skipped for that sample too, since
+# nothing would read its geneset.
 combine:
-  # OFF by default, and that is a measurement, not caution. On the regression
-  # genome the selector at the published threshold deleted 880 genes the ab
-  # initio prediction had exactly right (4,539 -> 3,659 matching transcripts),
-  # because the model splits on `by_tiberius`, `by_vipsania`, `by_drusilla`,
-  # `by_td2` and `ntools` and we fill two of those four slots: it reads an
-  # absent tool as a tool that disagrees.
+  # `auto` (the default) means ON for a sample that has RNA-seq and OFF for one
+  # that does not. true and false override that in either direction, and the
+  # resolved value is logged per sample at the start of a run.
   #
-  # With `vipsania` in predictors.active a third slot is filled and most of the
-  # loss comes back; at t_locus 0.02 it passed the ab initio prediction on both
-  # exon and transcript F1 over 40% of that genome. That threshold was chosen
-  # against the same genome's annotation, so it stays unconfirmed until a second
-  # species agrees -- which is why this is a switch and not a default.
-  # See docs/combine.md.
-  enabled: false
+  # Both halves of that are measurements. Measured on three genomes in three
+  # clades (18.8 Mb fungus, 27.4 Mb diatom, 50.1 Mb plant), at t_locus 0.02 the
+  # selector never lost exon F1 against the ab initio prediction alone and
+  # always matched the most transcripts exactly -- including on the diatom,
+  # where Vipsania alone scored higher on both F1 measures.
+  #
+  # And OFF without reads is not caution either: with only the ab initio
+  # prediction, two of the model's four candidate slots are empty and it reads
+  # an absent tool as a tool that disagrees. On the regression genome that
+  # deleted 880 genes the prediction had exactly right (4,539 -> 3,659 matching
+  # transcripts). The selector is only ever as good as the slots it can fill.
+  # See docs/combine.md for all three tables.
+  enabled: auto
   # Which of the vendored models to score with: upstream's full evidence model,
   # which is the right one whether or not protein evidence is present. With it
   # the vector is complete; without it the 23 protein and DIAMOND features are

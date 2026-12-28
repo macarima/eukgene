@@ -230,13 +230,27 @@ the gain is Vipsania's extra correct genes rather than the selection. A toy test
 makes that concrete: at the model's 0.25 the selector rejects a gene nothing
 supports, and at 0.02 it keeps it.
 
-### Why it is still a switch
+### The switch, and what `auto` means
 
-`combine.enabled` defaults to false because Vipsania does, and the two are
-coupled. With `combine.enabled` true and `vipsania` absent from
-`predictors.active`, the workflow refuses at load time rather than warning: that
-configuration is not a weaker option, it is the 880-gene deletion above, which is
-worse than leaving the selector off.
+`combine.enabled` defaults to `auto`: **on for a sample that has RNA-seq, off
+for one that does not**, resolved per sample and logged at the start of the run.
+`true` and `false` override it in either direction.
+
+Both halves are measurements, and they point opposite ways for a reason. With
+reads, three genomes in three clades agree (tables below). Without reads, two of
+the model's four candidate slots are empty and it reads an absent tool as a tool
+that disagrees -- the 880-gene deletion above.
+
+Two consequences worth knowing:
+
+* `predictors.active` ships as `[tiberius, vipsania]`, but a sample with no
+  RNA-seq builds only the first. With the selector off nothing reads the other
+  genesets, and annotating one is hours, not a tidy-up. Ask for
+  `predict/<name>/prediction.gff3` directly to get one anyway.
+* With `combine.enabled` true and `vipsania` absent from `predictors.active`,
+  the workflow refuses at load time rather than warning. That configuration is
+  not a weaker option; it is the 880-gene deletion, which is worse than leaving
+  the selector off.
 
 ## A second species, and what it does and does not confirm
 
@@ -283,15 +297,51 @@ value that never loses exon F1 against Tiberius alone on either genome** -- at
 criteria forbid. The curve is shallow between 0.02 and 0.10; what moves is the
 recall/precision trade, not the amount of information the selector has.
 
+## A third species: the one where it wins outright
+
+*Arabidopsis thaliana* (TAIR10.1, chromosomes 1 and 2 only -- 50.1 Mb, 21,767
+reference mRNAs), again with the threshold **fixed at 0.02**. A third clade, a
+different kingdom, and 1.8x the sequence of the diatom. Reads: SRR42507222
+(17.9 M pairs, 2x149 bp; 47.9% mapped, which is what two of five chromosomes
+should give). Proteins: 290,008 from five related Brassicaceae, *A. thaliana*
+excluded. Whole run on four CPU cores: 6h 14m, of which Vipsania was 4h 10m.
+
+| | exon F1 | transcript F1 | matching transcripts |
+|---|---|---|---|
+| Tiberius alone | 89.3 | 68.2 | 9,308 |
+| Vipsania alone | 88.6 | 65.7 | 8,808 |
+| three slots @ 0.02 | **89.4** | **70.7** | **9,683** |
+
+Here the combination beats **both** single tools on every measure: exon F1
++0.1 over Tiberius, transcript F1 +2.5, and 375 more transcripts matched
+exactly (+4.0%).
+
+### What the three genomes say together
+
+| | exon F1 vs Tiberius | transcript F1 vs Tiberius | most exact matches? |
+|---|---|---|---|
+| *Tilletiopsis* (fungus, 18.8 Mb) | 86.4 = 86.4 | +0.8 | yes |
+| *Phaeodactylum* (diatom, 27.4 Mb) | +2.2 | +1.6 | yes |
+| *Arabidopsis* (plant, 50.1 Mb) | +0.1 | +2.5 | yes |
+
+Two claims survive all three genomes. At 0.02 the selector **never loses exon
+F1** against Tiberius alone, and it **always produces the most exactly matched
+transcripts** of the three arms -- including on the diatom, where Vipsania
+alone scored higher on both F1 measures. The transcript-F1 gain grows with
+genome size across these three, which is one organism per point and not a
+trend to lean on.
+
 ## What is still to measure
 
-* **A third species, and a bigger one.** Two genomes agree that the selector
-  beats Tiberius alone and disagree about where the threshold belongs. Both are
-  under 30 Mb.
-* **Whether the selector earns its place against Vipsania alone.** On exact
-  structures it does, on F1 it does not, and no measurement yet separates
-  "RNA-seq is helping" from "Vipsania is a better ab initio tool for this
-  organism".
+* **A genome above 100 Mb.** All three are small. Vipsania's cost is linear in
+  sequence (4h 10m for 50 Mb on four cores), so a vertebrate is a different
+  conversation about runtime, not about accuracy.
+* **Where the threshold belongs.** 0.02 is kept because it is the only value
+  that never loses exon F1 on any genome measured, not because any genome's
+  own optimum is 0.02: the diatom's is 0.10.
+* **Whether the gain is the reads or the second ab initio tool.** Nothing here
+  separates "RNA-seq is helping" from "Vipsania adds structures Tiberius
+  misses". The fourth slot (`drusilla`) would start to.
 * **The fourth slot.** Upstream's `drusilla` is a second ORF caller over the same
   StringTie assembly. Whether a second caller in that slot lets the threshold
   rise back towards 0.25 -- so that the selector filters as well as adds -- is
