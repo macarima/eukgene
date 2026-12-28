@@ -23,11 +23,18 @@ rule prot_align:
 # initio prediction and "td2" the structures read off the transcripts, which
 # are the two slots the pool fills; the names are the tool names the feature
 # vector uses, so a table has to reach the candidates it was built from.
+# One entry per candidate geneset that reaches the selector, keyed by the slot
+# name the classifier knows it as. Built from PREDICTORS rather than written out:
+# a geneset missing from here is still a candidate, it just arrives with its
+# DIAMOND features blank, and the model cannot tell "searched, no homologue"
+# from "never searched" -- so it reads an unsearched candidate as one with no
+# homologue, which is the same mistake as the empty candidate slots.
 CANDIDATE_GFF = {
-    "tiberius": lambda w: (WORK / w.sample / "predict" / PREDICTORS[0]
-                           / "prediction.gff3"),
-    "td2":      lambda w: WORK / w.sample / "rna" / "transcript_orfs.gff3",
+    predictor: (lambda w, p=predictor:
+                WORK / w.sample / "predict" / p / "prediction.gff3")
+    for predictor in PREDICTORS
 }
+CANDIDATE_GFF["td2"] = lambda w: WORK / w.sample / "rna" / "transcript_orfs.gff3"
 
 
 rule candidate_proteins:

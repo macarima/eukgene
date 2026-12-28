@@ -1134,3 +1134,44 @@ def test_read_type_auto_is_measured_from_the_reads(tmp_path):
     # An empty or unreadable file says nothing rather than claiming a length.
     assert measure(fastq("empty.fq", [])) is None
     assert measure(tmp_path / "absent.fq") is None
+
+
+def test_every_candidate_geneset_is_searched_with_diamond():
+    """A candidate the DIAMOND search skipped arrives with its features blank,
+    and the model reads that as "no homologue" rather than "not searched".
+
+    This was wrong when `vipsania` was added as a second predictor: both the
+    candidate-protein map and the table list were written out with `tiberius`
+    and `td2`, so every Vipsania-only candidate was scored as having no
+    homologue in any of the 116,333 proteins. Same shape as the empty candidate
+    slots it was added to fix, one layer down.
+    """
+    rules = Path(__file__).resolve().parents[1] / "workflow" / "rules"
+    source = (rules / "common.smk").read_text()
+    start = source.index("def diamond_tools(")
+    end = source.index("\n# Resolved once", start)
+
+    def tools_for(predictors, rnaseq=True, evidence=True):
+        scope = {
+            "PREDICTORS": predictors,
+            "protein_evidence_on": lambda s: evidence,
+            "has_rnaseq": lambda s: rnaseq,
+        }
+        exec(compile(source[start:end], "common.smk", "exec"), scope)
+        return scope["diamond_tools"]("s")
+
+    assert tools_for(["tiberius"]) == ["tiberius", "td2"]
+    assert tools_for(["tiberius", "vipsania"]) == ["tiberius", "vipsania", "td2"]
+    # Without reads there are no transcript ORFs to search.
+    assert tools_for(["tiberius", "vipsania"], rnaseq=False) == \
+        ["tiberius", "vipsania"]
+    assert tools_for(["tiberius"], evidence=False) == []
+
+    # And the geneset map has to cover exactly those names, or the rule that
+    # translates a candidate geneset has no input for one of them.
+    prot = (rules / "prot_align.smk").read_text()
+    assert "for predictor in PREDICTORS" in prot, \
+        "CANDIDATE_GFF must be built from the active predictors, not written out"
+    assert 'CANDIDATE_GFF["td2"]' in prot
+    assert "PREDICTORS[0]" not in prot, \
+        "a geneset must be keyed by its own name, not by position"
