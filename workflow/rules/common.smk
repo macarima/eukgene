@@ -1156,15 +1156,53 @@ def tools_that_ran():
     return sorted(names)
 
 
-def combine_enabled():
+def combine_enabled(sample=None):
     """Whether the selector decides final.gff3, or the prediction passes through.
 
-    Off by default; see the comment on `combine.enabled` in config.yaml for the
-    measurement behind that. The RNA-seq rules still run when reads are given,
-    because the evidence tables are worth having either way -- only the
-    selector's verdict is withheld.
+    `auto`, the default, means on for a sample that has RNA-seq and off for one
+    that does not: measured on three genomes in three clades, the selector never
+    loses exon F1 against the prediction alone and always matches the most
+    transcripts exactly, and all of that is with reads (docs/combine.md). With
+    no reads two of the four candidate slots are empty, which is the
+    configuration that deleted 880 correct genes on the regression genome.
+
+    true and false override the measurement in either direction. With no sample
+    named, `auto` answers for the run: true when any sample has reads, which is
+    what the load-time checks need to know.
     """
-    return bool((config.get("combine") or {}).get("enabled", False))
+    setting = (config.get("combine") or {}).get("enabled", "auto")
+    if isinstance(setting, str):
+        # `--config combine={enabled: false}` arrives as the STRING "false",
+        # which is truthy -- the same trap that made t_locus null a crash.
+        word = setting.strip().lower()
+        if word in {"false", "no", "off", "0", "null", "none", "~", ""}:
+            return False
+        if word in {"true", "yes", "on", "1"}:
+            return True
+        if word != "auto":
+            raise WorkflowError(
+                f"combine.enabled is {setting!r}; expected auto, true or false."
+            )
+        if sample is None:
+            return any(has_rnaseq(s) for s in SAMPLES)
+        return has_rnaseq(sample)
+    return bool(setting)
+
+
+def sample_predictors(sample):
+    """The candidate genesets built for this sample.
+
+    When the selector is off nothing reads past the first prediction -- the
+    others are not merged, not scored, not written anywhere -- so building them
+    would be hours of annotation for a file no rule opens. The backbone is kept
+    and the rest dropped, which is why `predictors.active` can list Vipsania by
+    default without charging a no-RNA-seq run for it.
+
+    Ask for `predict/<name>/prediction.gff3` directly to get one anyway.
+    """
+    if combine_enabled(sample) or len(PREDICTORS) < 2:
+        return list(PREDICTORS)
+    return list(PREDICTORS[:1])
 
 
 def validate_combine_pairing():
@@ -1193,6 +1231,28 @@ def validate_combine_pairing():
     )
 
 
+def log_combine_mode():
+    """Say once, at load, what the selector will do with each sample.
+
+    The default is `auto`, so the same configuration behaves differently per
+    sample. A run that quietly produced the ab initio annotation because a
+    samples.tsv cell was blank is the kind of thing nobody notices for a week.
+    """
+    setting = (config.get("combine") or {}).get("enabled", "auto")
+    if not (isinstance(setting, str) and setting.strip().lower() == "auto"):
+        return
+    on = [s for s in SAMPLES if combine_enabled(s)]
+    off = [s for s in SAMPLES if s not in on]
+    if on:
+        print(f"combine.enabled: auto -> on for {len(on)} sample(s) with "
+              f"RNA-seq: {', '.join(sorted(on))}", file=sys.stderr)
+    if off:
+        print(f"combine.enabled: auto -> off for {len(off)} sample(s) with no "
+              f"RNA-seq ({', '.join(sorted(off))}); each keeps the "
+              f"{PREDICTORS[0]} prediction unchanged, and the other predictors "
+              f"are not run for them", file=sys.stderr)
+
+
 def combine_inputs(wildcards):
     """Tier 1 inputs.
 
@@ -1204,7 +1264,7 @@ def combine_inputs(wildcards):
     out = {
         "predictions": [
             WORK / wildcards.sample / "predict" / p / "prediction.gff3"
-            for p in PREDICTORS
+            for p in sample_predictors(wildcards.sample)
         ]
     }
     if has_rnaseq(wildcards.sample):
@@ -1236,13 +1296,15 @@ def diamond_tools(sample):
     """
     if not protein_evidence_on(sample):
         return []
-    return list(PREDICTORS) + (["td2"] if has_rnaseq(sample) else [])
+    return (list(sample_predictors(sample))
+            + (["td2"] if has_rnaseq(sample) else []))
 
 
 # Resolved once at load rather than per job: the preset and StringTie's mode
 # have to agree, and a dry run should show which one the reads chose.
 RESOLVED_READ_TYPE = _resolve_read_type()
 validate_combine_pairing()
+log_combine_mode()
 
 
 # Resolved once rather than per job: nvidia-smi must not be shelled out to for

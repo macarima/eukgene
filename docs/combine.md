@@ -230,13 +230,27 @@ the gain is Vipsania's extra correct genes rather than the selection. A toy test
 makes that concrete: at the model's 0.25 the selector rejects a gene nothing
 supports, and at 0.02 it keeps it.
 
-### Why it is still a switch
+### The switch, and what `auto` means
 
-`combine.enabled` defaults to false because Vipsania does, and the two are
-coupled. With `combine.enabled` true and `vipsania` absent from
-`predictors.active`, the workflow refuses at load time rather than warning: that
-configuration is not a weaker option, it is the 880-gene deletion above, which is
-worse than leaving the selector off.
+`combine.enabled` defaults to `auto`: **on for a sample that has RNA-seq, off
+for one that does not**, resolved per sample and logged at the start of the run.
+`true` and `false` override it in either direction.
+
+Both halves are measurements, and they point opposite ways for a reason. With
+reads, three genomes in three clades agree (tables below). Without reads, two of
+the model's four candidate slots are empty and it reads an absent tool as a tool
+that disagrees -- the 880-gene deletion above.
+
+Two consequences worth knowing:
+
+* `predictors.active` ships as `[tiberius, vipsania]`, but a sample with no
+  RNA-seq builds only the first. With the selector off nothing reads the other
+  genesets, and annotating one is hours, not a tidy-up. Ask for
+  `predict/<name>/prediction.gff3` directly to get one anyway.
+* With `combine.enabled` true and `vipsania` absent from `predictors.active`,
+  the workflow refuses at load time rather than warning. That configuration is
+  not a weaker option; it is the 880-gene deletion, which is worse than leaving
+  the selector off.
 
 ## A second species, and what it does and does not confirm
 
