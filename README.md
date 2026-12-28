@@ -19,6 +19,14 @@ Backbone: a fork of [Tiberius 2.0](https://github.com/Gaius-Augustus/Tiberius)
 Stage 1 of 7: reproducing the Tiberius baseline and pinning the evaluation
 harness. Nothing here is usable yet. See `docs/roadmap.md`.
 
+## Workflow
+
+![eukgene workflow: genome, RNA-seq and protein inputs, evidence combination by a learned selector, and the final gene annotation](docs/images/workflow.svg)
+
+This is the workflow planned for the first release. Evidence combination and the
+DIAMOND comparison are still in development. Protein evidence is used only
+together with RNA-seq; without RNA-seq, the Tiberius prediction is the result.
+
 ## Layout
 
 ```
