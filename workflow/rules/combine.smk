@@ -16,6 +16,12 @@ rule combine:
         # Only a long-read assembly is treated as full-length transcripts; a
         # short-read assembly is not one sequenced molecule per transcript.
         long_reads = lambda w: rna_read_type() == "long",
+        # In the same order as `predictions`, so each geneset reaches
+        # the candidate slot the classifier trained it in.
+        predictors = PREDICTORS,
+        # The switch is a param, not an input filter: the evidence
+        # tables are built either way and only the verdict is withheld.
+        enabled = lambda w: combine_enabled(),
         # Which candidate geneset each DIAMOND table was built from, in the
         # order the tables arrive. A hit reaching the wrong candidates would
         # not fail, it would just be wrong.

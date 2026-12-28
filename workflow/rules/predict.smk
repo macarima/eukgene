@@ -72,7 +72,11 @@ rule predict_chunk:
     log:
         WORK / "{sample}" / "logs" / "predict_{predictor}_{chunk}.log",
     conda:
-        "../envs/tiberius.yaml"
+        # By the wildcard, not a fixed path: Vipsania 1.1.0 requires
+        # `tensorflow<2.20` and Tiberius is pinned at 2.20.0, so the two cannot
+        # share one environment. envs/<predictor>.yaml must exist for every
+        # name in predictors.active.
+        "../envs/{predictor}.yaml"
     script:
         "../scripts/predict_chunk.py"
 

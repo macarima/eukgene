@@ -90,10 +90,17 @@ predictors:
     max_sequence_mb: null
 
   vipsania:
-    # NOT IMPLEMENTED in stage 1 — the key exists so the shape is right.
     # Model is chosen by clade name or model ID; 18 models, one of them a
-    # catch-all for eukaryotes in none of the named clades.
+    # catch-all for eukaryotes in none of the named clades. `auto` passes the
+    # sample's clade and lets Vipsania resolve it (fungi -> fh1kg88z); it
+    # downloads the weights on first use.
     model: auto
+    # Reads annotated at once. This is the memory knob, not batch_size: 200 kb
+    # held the peak to 4.75 GiB, and the default of 1,000,000,000 was killed by
+    # the kernel on a single 1.1 Mb contig in a 15 GB container.
+    group_limit: 200000
+    # Left null so the CPU path takes 1. A larger batch needs a GPU.
+    batch_size: null
     # Vipsania is self-supervised: finetuning on the target genome needs only
     # the FASTA, no annotation and no evidence. Upstream recommends it and their
     # own table shows it helping in almost every clade. It needs a GPU, so it
@@ -178,6 +185,20 @@ hardware:
 # Without RNA-seq none of this runs and final.gff3 is the ab initio prediction,
 # unchanged.
 combine:
+  # OFF by default, and that is a measurement, not caution. On the regression
+  # genome the selector at the published threshold deleted 880 genes the ab
+  # initio prediction had exactly right (4,539 -> 3,659 matching transcripts),
+  # because the model splits on `by_tiberius`, `by_vipsania`, `by_drusilla`,
+  # `by_td2` and `ntools` and we fill two of those four slots: it reads an
+  # absent tool as a tool that disagrees.
+  #
+  # With `vipsania` in predictors.active a third slot is filled and most of the
+  # loss comes back; at t_locus 0.02 it passed the ab initio prediction on both
+  # exon and transcript F1 over 40% of that genome. That threshold was chosen
+  # against the same genome's annotation, so it stays unconfirmed until a second
+  # species agrees -- which is why this is a switch and not a default.
+  # See docs/combine.md.
+  enabled: false
   # Which of the vendored models to score with: upstream's full evidence model,
   # which is the right one whether or not protein evidence is present. With it
   # the vector is complete; without it the 23 protein and DIAMOND features are

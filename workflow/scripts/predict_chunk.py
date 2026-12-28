@@ -327,14 +327,74 @@ def apply_id_prefix(gff3_path, prefix):
     tmp.replace(path)
 
 
+def build_vipsania_command(fasta, gff3, model, *, batch_size, threads,
+                           group_limit, entrypoint=None):
+    """`vipsania annotate <model> <fasta>`.
+
+    The model argument takes a clade name as well as a model id, and resolves
+    the name to an id itself (fungi -> fh1kg88z), so the clade router's value is
+    passed straight through rather than mapped here -- a second mapping could
+    disagree with upstream's.
+
+    `--group_limit` is the memory knob, not the batch size: it caps how much
+    sequence is annotated at once. 200 kb held the peak to 4.75 GiB on the
+    regression genome, which fits the 16 GB floor with the aligner's index build
+    excluded by the peak_mem token.
+    """
+    cmd = list(entrypoint or ["vipsania"]) + [
+        "annotate", str(model), str(fasta),
+        "-o", str(gff3),
+        "-B", str(int(batch_size)),
+        "--group_limit", str(int(group_limit)),
+        "-p", str(int(threads)),
+    ]
+    return cmd
+
+
+def run_vipsania(snakemake, out_gff3, use_gpu):
+    """Vipsania's half of predict_chunk. Same contract as the Tiberius half:
+    one chunk in, one GFF3 out, IDs prefixed so chunks can be concatenated."""
+    options = dict(snakemake.config["predictors"].get("vipsania") or {})
+    batch_size = options.get("batch_size") or (1 if not use_gpu else 4)
+    cmd = build_vipsania_command(
+        snakemake.input.fasta,
+        out_gff3,
+        snakemake.params.model_cfg,
+        batch_size=batch_size,
+        threads=max(int(snakemake.threads or 1) // 2, 1),
+        group_limit=options.get("group_limit", 200_000),
+    )
+    env = dict(os.environ)
+    if not use_gpu:
+        env["CUDA_VISIBLE_DEVICES"] = "-1"
+    print(f"$ {' '.join(cmd)}", file=sys.stderr)
+    result = subprocess.run(cmd, env=env)
+    if result.returncode != 0:
+        raise SystemExit(
+            f"vipsania exited {result.returncode} on chunk "
+            f"{snakemake.wildcards.chunk} of {snakemake.wildcards.sample}. A "
+            f"kill with no message is usually memory: lower "
+            f"predictors.vipsania.group_limit, which caps how much sequence is "
+            f"annotated at once.")
+    if not out_gff3.exists():
+        out_gff3.write_text("##gff-version 3\n", encoding="utf-8", newline="\n")
+    apply_id_prefix(
+        out_gff3,
+        f"{snakemake.wildcards.sample}_c{snakemake.wildcards.chunk}_")
+
+
 def main(snakemake):
+    predictor = snakemake.wildcards.predictor
+    out_gff3 = Path(snakemake.output.gff3)
+    out_gff3.parent.mkdir(parents=True, exist_ok=True)
+    backend, use_gpu = snakemake.params.backend
+
+    if predictor == "vipsania":
+        return run_vipsania(snakemake, out_gff3, use_gpu)
+
     entrypoint = resolve_entrypoint(
         tiberius_home=snakemake.config["predictors"]["tiberius"].get("home"))
 
-    out_gff3 = Path(snakemake.output.gff3)
-    out_gff3.parent.mkdir(parents=True, exist_ok=True)
-
-    backend, use_gpu = snakemake.params.backend
     batch_size = getattr(snakemake.params, "batch_size", None)
     if not use_gpu and not batch_size:
         # See the module docstring: with no GPU there is nothing to derive a

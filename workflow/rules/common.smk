@@ -48,7 +48,7 @@ SAMPLES = list(SAMPLE_TABLE)
 # Which gene finders this run produces output for. One is the ordinary case.
 PREDICTORS = list(config["predictors"]["active"])
 
-IMPLEMENTED_PREDICTORS = {"tiberius"}
+IMPLEMENTED_PREDICTORS = {"tiberius", "vipsania"}
 _unimplemented = set(PREDICTORS) - IMPLEMENTED_PREDICTORS
 if _unimplemented:
     raise WorkflowError(
@@ -187,12 +187,37 @@ def genome(wildcards):
     return WORK / wildcards.sample / "genome.fa"
 
 
+def vipsania_model(sample):
+    """Vipsania's clade model for a sample.
+
+    NOT the Tiberius model name. The two name their models differently --
+    `mammalia_nosofttmasking_v2` means nothing to Vipsania -- and Vipsania
+    resolves a clade name to a model id itself, so the sample's clade is what
+    gets passed. `predictors.vipsania.model` overrides it; an unknown name is
+    reported by Vipsania, which is the only thing that knows the current list.
+    """
+    configured = (config["predictors"].get("vipsania") or {}).get("model")
+    if configured and str(configured).lower() != "auto":
+        return str(configured)
+    clade = str(SAMPLE_TABLE[sample].get("clade") or "").strip()
+    if not clade:
+        raise WorkflowError(
+            f"sample {sample!r} has no clade, and predictors.vipsania.model is "
+            f"not set. Vipsania selects its weights by clade, so one of the two "
+            f"has to say which."
+        )
+    return clade.lower()
+
+
 def model_cfg(wildcards):
-    """Resolve the Tiberius model config for a sample, consistently with masking.
+    """Resolve the model for a sample, consistently with masking.
 
     'auto' defers to clade-router; otherwise the test set pins it so that
     baseline reproduction uses exactly the model the published numbers used.
+    Vipsania has its own naming and its own resolution; see vipsania_model.
     """
+    if getattr(wildcards, "predictor", None) == "vipsania":
+        return vipsania_model(wildcards.sample)
     if wildcards.sample in RESOLVED_MODELS:
         return RESOLVED_MODELS[wildcards.sample]
     return None  # clade-router output is read at runtime
@@ -1129,6 +1154,17 @@ def tools_that_ran():
         if active & set(entry.get("rules") or []):
             names.add(tool)
     return sorted(names)
+
+
+def combine_enabled():
+    """Whether the selector decides final.gff3, or the prediction passes through.
+
+    Off by default; see the comment on `combine.enabled` in config.yaml for the
+    measurement behind that. The RNA-seq rules still run when reads are given,
+    because the evidence tables are worth having either way -- only the
+    selector's verdict is withheld.
+    """
+    return bool((config.get("combine") or {}).get("enabled", False))
 
 
 def combine_inputs(wildcards):

@@ -138,19 +138,81 @@ proposed this structure" -- still holds.
 
 Two consequences to keep in view:
 
-* `by_vipsania` is always 0 and `by_drusilla` always 0, so no candidate can
-  reach the tiers that need three or four tools. The pool is narrower than the
-  one the model was trained on.
+* `by_drusilla` is always 0, and `by_vipsania` is 0 unless `vipsania` is in
+  `predictors.active`, so a candidate cannot reach the tiers that need four
+  tools. The pool is narrower than the one the model was trained on. **This is
+  not cosmetic; it is the reason the selector is off by default.** See below.
 * A prediction whose introns are only partly supported can be replaced by a
   shorter, fully supported reading frame. That is the selector working as
   trained, and it is also how a correct long gene could become a wrong short
   one, so the regression run against a reference is what decides whether the
   balance is right on real data.
 
+## What the empty slots cost, measured
+
+Measured on the regression genome -- *Tilletiopsis washingtonensis*, 18.8 Mb,
+7,007 reference mRNAs -- with two paired Illumina runs and 82,277 proteins from
+ten related Basidiomycota. gffcompare v0.12.10; "exact" counts transcripts whose
+CDS chain matches the reference exactly.
+
+| candidates | t_locus | genes | exon Sn/Pr | transcript Sn/Pr | exact |
+|---|---|---|---|---|---|
+| Tiberius alone | - | 6,354 | 87.5 / 85.3 | 64.8 / 71.4 | **4,539** |
+| tiberius + td2 | 0.25 | 4,743 | 66.3 / 88.7 | 52.2 / 77.1 | 3,659 |
+| tiberius + td2, RNA only | 0.25 | 3,794 | 54.7 / 89.5 | 42.8 / 79.0 | 2,998 |
+
+**At the published threshold the selector deletes 880 genes the prediction had
+exactly right.** Precision rises and recall collapses. Sweeping `t_locus` from
+0.25 down to 0.01 improves it monotonically and converges on Tiberius without
+passing it: the best point, 0.02, gives 4,578 exact against 4,539, which is
+parity rather than a gain.
+
+The cause is the slots, not the threshold. The model splits on `by_tiberius`,
+`by_vipsania`, `by_drusilla`, `by_td2`, `ntools`, `base_tier`, `cl_max_ntools`
+and `ntools_gap`. In training, a candidate only one tool proposed was one the
+other three had looked at and not proposed. Here two of those tools do not exist,
+so the model reads their absence as disagreement. The implementation is not at
+fault -- it still reproduces upstream's probabilities on their fixtures to 2e-16
+-- the input shape is.
+
+The slot-swap idea recorded earlier, putting Tiberius in the `vipsania` slot and
+scoring with `combiner_classifier_vipsania_v1`, was measured here and does not
+help: 3,363 exact either way. A 300-row offline simulation had suggested it
+would, which is a reminder that the fixture is not the genome.
+
+### With Vipsania in the third slot
+
+Measured over 40% of the same genome (the eight largest contigs, 7.5 Mb, 2,800
+reference mRNAs), with Vipsania 1.1.0 annotating that region on CPU:
+
+| candidates | t_locus | exon F1 | transcript F1 | exact |
+|---|---|---|---|---|
+| Tiberius alone | - | **86.1** | 67.8 | 1,817 |
+| Vipsania alone | - | 85.4 | 65.0 | 1,745 |
+| tiberius + td2 | 0.25 | 71.9 | 59.2 | 1,347 |
+| tiberius + vipsania + td2 | 0.25 | 81.3 | 68.2 | 1,742 |
+| tiberius + vipsania + td2 | 0.10 | 85.1 | 69.1 | 1,831 |
+| tiberius + vipsania + td2 | **0.02** | **86.2** | **68.6** | **1,852** |
+
+A third slot brings most of the loss back, and at `t_locus` 0.02 the combination
+passes Tiberius alone on exon F1, transcript F1 and exact structures at once.
+
+Two honest limits on that row. The threshold was chosen against the same
+genome's annotation, so it is fitted, not validated; and a cut that low means the
+selector is filtering very little, so most of the gain is Vipsania's extra
+correct genes rather than the selection. That is why `combine.enabled` defaults
+to false and `t_locus` keeps the model's own value: the switch states the
+measurement instead of hiding it.
+
 ## What is still to measure
 
-* **The regression genome, against its reference annotation**: gene and exon F1
-  for the combination against Tiberius alone. Nothing ships before this says the
-  combination is not worse.
+* **A second species at `t_locus` 0.02.** The threshold is fitted to one genome.
+  Until another agrees, the combination stays behind `combine.enabled`.
+* **The fourth slot.** Upstream's `drusilla` is a second ORF caller over the same
+  StringTie assembly. Whether a second caller in that slot closes the remaining
+  exon-recall gap is untested.
+* Vipsania's runtime on real hardware. 7.5 Mb took 41 minutes and 4.75 GiB on
+  four CPU cores here, which extrapolates to about 1h40m for the whole genome;
+  the desktop figure is not measured.
 * Trimming on versus off, and `splice:sr` against HISAT2 (docs/rnaseq.md). Both
   were deferred to this stage and both are still open.

@@ -55,19 +55,20 @@ tiberius_method:
 
 vipsania:
   rules: [predict_chunk, predict_gather]
-  # Cited only when Vipsania is among the active predictors. Not implemented in
-  # stage 1; the entry exists so the registry covers it from the start.
+  # Cited only when Vipsania is among the active predictors.
   predictors: [vipsania]
   plain: >-
-    Krieg R, et al. Vipsania: unsupervised deep learning for ab initio gene
-    prediction. bioRxiv. 2026. doi:10.64898/2026.08.26.747235
-  verified: false       # DOI is from Vipsania's own README; the AUTHOR LIST is
-                        # NOT confirmed — only Richard Krieg, from the LICENSE.
-                        # Fetch the preprint's author list before this is used.
+    Krieg R, Becker F, Saenko S, Diehl J, Stanke M. Vipsania: Unsupervised Deep
+    Gene Finding. bioRxiv. 2026. doi:10.64898/2026.08.26.747235
+  verified: true        # Title and the five authors read off the preprint's own
+                        # page at the DOI. The earlier entry had the title wrong
+                        # ("unsupervised deep learning for ab initio gene
+                        # prediction", which is the README's description, not the
+                        # paper's title) and only "Krieg R, et al."
   bibtex: |
     @article{krieg2026vipsania,
-      author    = {Krieg, Richard and others},
-      title     = {Vipsania: unsupervised deep learning for ab initio gene prediction},
+      author    = {Krieg, Richard and Becker, Felix and Saenko, Stepan and Diehl, Joscha and Stanke, Mario},
+      title     = {Vipsania: Unsupervised Deep Gene Finding},
       journal   = {bioRxiv},
       year      = {2026},
       doi       = {10.64898/2026.08.26.747235},

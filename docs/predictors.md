@@ -7,7 +7,7 @@ configuration, not surgery.
 | Predictor | Licence | Evidence needed | Models | State here |
 |---|---|---|---|---|
 | Tiberius 2.1.0 | MIT | none (ab initio) | 9 clade models | pinned, the backbone |
-| Vipsania 1.1.0 | MIT (Richard Krieg) | none, not even annotation | 18 models | approved, not implemented |
+| Vipsania 1.1.0 | MIT (Richard Krieg) | none, not even annotation | 18 models | implemented |
 
 ## Why {predictor} is a wildcard and clade is not
 
@@ -64,3 +64,38 @@ own test set, not a result.
 
 Measuring it is cheap once Vipsania is wired in, because the harness already
 produces per-predictor outputs. That is the point of fixing the structure now.
+
+
+## Running Vipsania: what had to be settled
+
+Add `vipsania` to `predictors.active`. Four things were decided by running it
+rather than by reading about it.
+
+**It needs its own conda environment.** Vipsania 1.1.0's wheel requires
+`tensorflow<2.20` and Tiberius is pinned at 2.20.0, so one environment cannot
+hold both. `predict_chunk` therefore takes its environment from the
+`{predictor}` wildcard, and `workflow/envs/<predictor>.yaml` must exist for every
+name in `predictors.active`.
+
+**Install it on python 3.12, not 3.13.** The 1.1.0 wheel's `Requires-Python` is
+`<3.13,>=3.12`. On 3.13 pip does not fail -- it quietly installs 1.0.2 instead,
+which pins an older TensorFlow again.
+
+**`wandb` is a hard import** of `vipsania.cli`, so it is a runtime dependency
+even though nothing here logs to a tracker. It has to be installed with its own
+dependencies: its `opentelemetry` imports cannot be satisfied by installing that
+name on its own.
+
+**`--group_limit` is the memory control, not `-B`.** The default is
+1,000,000,000, which the kernel killed on a single 1.1 Mb contig in a 15 GB
+container. At 200,000 the peak was 4.75 GiB, inside the 16 GB floor. That value
+is `predictors.vipsania.group_limit`.
+
+Model selection goes by clade name: Vipsania resolves `fungi` to `fh1kg88z`
+itself and downloads the weights on first use, so the sample's clade is passed
+through rather than mapped here. Tiberius model names are not interchangeable
+with it -- `mammalia_nosofttmasking_v2` means nothing to Vipsania -- which is why
+`model_cfg` branches on the predictor.
+
+CPU inference works, which upstream does not promise: 7.5 Mb of the regression
+genome took 41 minutes on four cores. See docs/combine.md for what it buys.

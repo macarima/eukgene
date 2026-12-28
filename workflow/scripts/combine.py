@@ -160,16 +160,30 @@ def count_genes(path):
                for line in Path(path).read_text(encoding="utf-8").splitlines())
 
 
-def check_inputs(predictions):
+# The classifier's candidate slots, and the predictor each one is fed from.
+# The names are the model's, not ours: `by_tiberius`, `by_vipsania`,
+# `by_drusilla` and `by_td2` are features it splits on, so a predictor may only
+# occupy the slot it was trained in. Anything not listed here has no slot, and
+# the run is refused rather than quietly scored as a tool that disagrees.
+PREDICTOR_SLOTS = {"tiberius": "tiberius", "vipsania": "vipsania"}
+
+
+def check_inputs(predictions, predictors):
     if not predictions:
         raise SystemExit("combine received no predictions at all.")
-    if len(predictions) > 1:
+    if len(predictions) != len(predictors):
         raise SystemExit(
-            f"combine received {len(predictions)} predictions "
-            f"({', '.join(map(str, predictions))}). The selector is wired for one "
-            f"ab initio predictor plus the transcript candidates; a second "
-            f"predictor needs its slot in the feature vector decided first "
-            f"(docs/roadmap.md).")
+            f"combine got {len(predictions)} predictions for "
+            f"{len(predictors)} active predictors. The two lists are zipped "
+            f"into candidate slots, so a mismatch would label a geneset as "
+            f"another tool's.")
+    unknown = [p for p in predictors if p not in PREDICTOR_SLOTS]
+    if unknown:
+        raise SystemExit(
+            f"no candidate slot for {unknown}. The selector reads `by_<tool>` "
+            f"features, so a predictor without a slot of its own cannot be "
+            f"passed off as one that has one -- the model would read it as a "
+            f"different tool's opinion. See docs/roadmap.md.")
 
 
 def protein_evidence(inputs, params):
@@ -202,11 +216,19 @@ def main(snakemake):
     inputs, params = snakemake.input, snakemake.params
     predictions = list(inputs.predictions) if not isinstance(inputs.predictions, str) \
         else [inputs.predictions]
-    check_inputs(predictions)
+    predictors = list(getattr(params, "predictors", None) or ["tiberius"])
+    check_inputs(predictions, predictors)
     target = Path(snakemake.output.gff)
     options = dict(snakemake.config["combine"])
 
     transcripts = inputs.get("transcripts")
+    if transcripts and not getattr(params, "enabled", True):
+        print("combine: combine.enabled is false, so the selector's verdict is "
+              "withheld and the prediction passes through. The RNA-seq and "
+              "protein evidence was still computed. See the comment on "
+              "combine.enabled in config.yaml for the measurement behind the "
+              "default.", file=sys.stderr)
+        transcripts = None
     if not transcripts:
         if inputs.get("hints") or inputs.get("diamond"):
             print("combine: protein evidence was given but there are no reads, "
@@ -218,8 +240,10 @@ def main(snakemake):
         result = summary(False, Counter(genes=genes, tiberius=genes))
     else:
         clf = core.load_classifier(options["classifier"])
-        pool = core.build_pool([("tiberius", predictions[0]),
-                                ("td2", inputs.transcript_orfs)])
+        pool = core.build_pool(
+            [(PREDICTOR_SLOTS[tool], path)
+             for tool, path in zip(predictors, predictions)]
+            + [("td2", inputs.transcript_orfs)])
         if not pool:
             raise SystemExit(
                 "the candidate pool is empty: neither the prediction nor the "

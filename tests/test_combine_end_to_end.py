@@ -202,7 +202,7 @@ def test_rna_seq_recovers_genes_the_prediction_got_wrong(tmp_path):
     prediction.parent.mkdir(parents=True, exist_ok=True)
     predicted_right = write_prediction(prediction, genes, rng)
     run_snakemake(table, work, [work / "toy" / "final.gff3"],
-                  "combine={min_aa: 30}")
+                  "combine={min_aa: 30, enabled: true}")
 
     combined = structures_in(work / "toy" / "final.gff3")
     before = len(predicted_right & truth)
@@ -229,3 +229,48 @@ def test_rna_seq_recovers_genes_the_prediction_got_wrong(tmp_path):
                   if "\tgene\t" in l]
     assert len(attributes) == report["genes_total"]
     assert all("origin=" in l and "rna_support=" in l for l in attributes)
+
+
+def test_the_selector_is_off_until_it_is_asked_for(tmp_path):
+    """With combine.enabled false -- the shipped default -- final.gff3 is the
+    prediction byte for byte, while the evidence is still computed.
+
+    The default is a measurement: on the regression genome the selector at the
+    published threshold deleted 880 genes the prediction had exactly right,
+    because the model splits on `by_tiberius`, `by_vipsania`, `by_drusilla` and
+    `by_td2` and this pipeline fills two of those four slots. Shipping it on
+    would make a run with RNA-seq worse than one without, which is the opposite
+    of what a user giving us reads expects.
+    """
+    rng = random.Random(11)
+    genome, genes = build_genome(rng)
+    data = tmp_path / "data"
+    data.mkdir()
+    write_fasta(data / "genome.fa", genome)
+    write_reads(data / "reads.fq.gz", genome, genes, rng)
+
+    table = data / "samples.tsv"
+    table.write_text(
+        "sample\tspecies\tclade\tmodel_cfg\tgenome_mb\tfasta\trnaseq\n"
+        f"toy\tToy\tFungi\tfungi\t1\t{(data / 'genome.fa').as_posix()}\t"
+        f"{(data / 'reads.fq.gz').as_posix()}\n", encoding="utf-8")
+
+    work = tmp_path / "results"
+    rna = work / "toy" / "rna"
+    # The evidence first, as in the test above: it also puts genome.fa in place,
+    # so the hand-written prediction below is not older than its own input.
+    run_snakemake(table, work, [rna / "introns.hints.tsv", rna / "coverage.bg",
+                                rna / "transcript_orfs.gff3"])
+    prediction = work / "toy" / "predict" / "tiberius" / "prediction.gff3"
+    prediction.parent.mkdir(parents=True, exist_ok=True)
+    write_prediction(prediction, genes, rng)
+    run_snakemake(table, work, [work / "toy" / "final.gff3"],
+                  "combine={min_aa: 30}")
+
+    final = work / "toy" / "final.gff3"
+    assert structures_in(final) == structures_in(prediction)
+    # The reads were still aligned and read: the switch withholds the verdict,
+    # not the evidence, so turning it on costs no extra run.
+    assert (rna / "introns.hints.tsv").read_text().strip()
+    report = json.loads((work / "toy" / "combine_summary.json").read_text())
+    assert report["rnaseq"] is False, "the summary must not claim a combined run"

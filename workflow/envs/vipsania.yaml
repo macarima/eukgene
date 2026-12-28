@@ -1,0 +1,32 @@
+# Vipsania inference, pinned. A SEPARATE environment from tiberius.yaml on
+# purpose: Vipsania 1.1.0's wheel requires `tensorflow<2.20` and Tiberius is
+# pinned at 2.20.0, so the two cannot share one environment. Snakemake picks the
+# file by the {predictor} wildcard, which is why the names must match.
+#
+# Pinned to what a real annotation was run with here (7.5 Mb of the regression
+# genome, CPU only, 41 minutes, 4.75 GiB peak). Upstream declares bricks2marble
+# and the rest as `>=`, which would let the differentiable-HMM layer float
+# between runs.
+#
+# python >=3.12,<3.13 is required, not tidiness: the 1.1.0 wheel's own
+# Requires-Python is `<3.13,>=3.12`, and pip on 3.13 silently falls back to
+# 1.0.2 instead, which pins an older TensorFlow again.
+#
+# wandb is a hard import of `vipsania.cli`, so it is a runtime dependency even
+# though nothing here logs to it. It is installed WITH its own dependencies,
+# because its opentelemetry imports cannot be satisfied by name alone.
+channels: [conda-forge, bioconda]
+dependencies:
+  - python>=3.12,<3.13
+  - pip
+  - pip:
+      - tensorflow==2.19.1
+      - bricks2marble[tf]==0.2.0
+      - hidten[tensorflow]==1.0.0
+      - pydantic==2.14.4
+      - wandb==0.32.0
+      - numpy
+      - h5py
+      - rich
+      - pyyaml
+      - vipsania==1.1.0
