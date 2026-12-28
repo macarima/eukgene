@@ -166,7 +166,7 @@ def test_the_other_strand_is_not_compared():
 
 # ------------------------------------------------------------------- DIAMOND
 
-STD = "\t".join(["q1", "sp1_P1", "80.0", "100", "20", "0",
+STD = "\t".join(["q1", "9601_P1", "80.0", "100", "20", "0",
                  "1", "100", "1", "100", "1e-40", "200.0"])
 FULL = STD + "\t100\t120"
 
@@ -179,28 +179,29 @@ def test_the_column_layout_is_recognised_from_the_width(tmp_path):
 
 
 def test_taxa_are_counted_from_the_subject_id_prefix(tmp_path):
-    """dmd_n_taxa is how many taxa a candidate's hits come from.
+    """dmd_n_taxa is how many ORGANISMS a candidate's hits come from.
 
-    The caller takes the taxon from the subject id, as the released models were
-    trained on OrthoDB partitions whose ids are <taxon>_<protein>. A database
-    with any other id layout leaves every hit in one taxon, which weakens two
-    features and disables the DIAMOND rescue; diamond_db.py logs that rather
-    than letting it pass as a measurement.
+    Which part of the subject id that is depends on the database, so taxon_of
+    recognises the layout instead of always splitting on the first underscore.
+    Reading the wrong part is not noise: on UniProt ids the old rule returned a
+    prefix unique to each protein, so dmd_n_taxa became the hit count and rose
+    with the number of hits -- the direction that makes a broken feature look
+    informative.
     """
     rows = [FULL,
-            FULL.replace("sp1_P1", "sp2_P7"),
-            FULL.replace("sp1_P1", "sp2_P8"),
-            "\t".join(["q2", "sp1_P1", "50.0", "60", "10", "0",
+            FULL.replace("9601_P1", "9602_P7"),
+            FULL.replace("9601_P1", "9602_P8"),
+            "\t".join(["q2", "9601_P1", "50.0", "60", "10", "0",
                        "1", "60", "1", "60", "1e-10", "90.0", "60", "60"])]
     table = core.read_diamond(write(tmp_path, "d.tsv", "\n".join(rows) + "\n"))
     assert table["q1"]["n_hits"] == 3 and table["q1"]["n_taxa"] == 2
     assert table["q2"]["n_hits"] == 1 and table["q2"]["n_taxa"] == 1
     # The best hit is the first row of the query, which is DIAMOND's own order.
-    assert table["q1"]["best"]["sseqid"] == "sp1_P1"
+    assert table["q1"]["best"]["sseqid"] == "9601_P1"
 
 
 def test_only_the_top_hits_feed_the_medians(tmp_path):
-    rows = [FULL.replace("sp1_P1", f"sp{i}_P1") for i in range(30)]
+    rows = [FULL.replace("9601_P1", f"{9600 + i}_P1") for i in range(30)]
     table = core.read_diamond(write(tmp_path, "d.tsv", "\n".join(rows) + "\n"))
     assert table["q1"]["n_hits"] == 30          # counted in full
     assert len(table["q1"]["top"]) == core.DMD_TOP   # but kept to the top ten
@@ -256,9 +257,9 @@ def test_a_hit_reaches_the_candidate_through_the_tool_that_was_searched(tmp_path
                    "tools": {"tiberius", "td2"},
                    "members": [{"tool": "tiberius", "orig_id": "t1"},
                                {"tool": "td2", "orig_id": "x1"}]}]
-    weak = "\t".join(["t1", "sp1_P1", "60.0", "50", "10", "0",
+    weak = "\t".join(["t1", "9601_P1", "60.0", "50", "10", "0",
                       "1", "50", "1", "50", "1e-5", "80.0", "99", "99"])
-    strong = "\t".join(["x1", "sp2_P1", "90.0", "99", "2", "0",
+    strong = "\t".join(["x1", "9602_P1", "90.0", "99", "2", "0",
                         "1", "99", "1", "99", "1e-60", "250.0", "99", "99"])
     tables = {"tiberius": core.read_diamond(write(tmp_path, "a.tsv", weak + "\n")),
               "td2": core.read_diamond(write(tmp_path, "b.tsv", strong + "\n"))}
@@ -295,7 +296,7 @@ def test_the_protein_id_suffix_is_tried(tmp_path):
     structures = [{"contig": "c1", "strand": "+", "segs": ((1, 300),),
                    "cds_len": 300, "cluster": 0, "_ix": 0, "tools": {"td2"},
                    "members": [{"tool": "td2", "orig_id": "x1"}]}]
-    row = "\t".join(["x1.p1", "sp1_P1", "90.0", "99", "2", "0",
+    row = "\t".join(["x1.p1", "9601_P1", "90.0", "99", "2", "0",
                      "1", "99", "1", "99", "1e-60", "250.0", "99", "99"])
     core.describe_protein(structures, diamond={
         "td2": core.read_diamond(write(tmp_path, "s.tsv", row + "\n"))})
@@ -466,3 +467,50 @@ def test_a_gzipped_protein_file_needs_no_unpacking_step(tmp_path):
     target = tmp_path / "out.faa"
     assert fasta.sanitise(source, target) == 1
     assert target.read_text() == ">a\nMKXV\n"
+
+
+def test_taxon_of_reads_the_layout_each_database_uses():
+    """Found by the GUI thread reading the code, before any run hit it.
+
+    macarima asked for protein evidence because a non-model organism may need
+    UniProt, which makes the UniProt row the one that matters most here.
+    """
+    # OrthoDB partitions: the taxid before the first underscore. This is the
+    # layout the released models were trained on.
+    assert core.taxon_of("9606_0:001234") == "9606"
+    assert core.taxon_of("35128_XP_002289456.1") == "35128"
+    # UniProt, wrapped and bare: the species code after the last underscore.
+    assert core.taxon_of("sp|Q6GZX4|001R_FRG3G") == "FRG3G"
+    assert core.taxon_of("tr|A0A1B2|ABCD_ARATH") == "ARATH"
+    assert core.taxon_of("001R_FRG3G") == "FRG3G"
+    # RefSeq accessions name no organism at all. None, not "XP" -- that would
+    # be the same value for every protein in the database, so dmd_n_taxa would
+    # read 1 however many species were searched.
+    for accession in ("XP_123456.1", "NP_001.2", "WP_0001", "YP_9.1"):
+        assert core.taxon_of(accession) is None, accession
+    assert core.taxon_of("someprotein") is None
+    assert core.taxon_of("") is None and core.taxon_of(None) is None
+
+
+def test_an_unidentifiable_organism_is_missing_not_counted(tmp_path):
+    """A database with no organisms in its ids must leave the taxon features
+    missing, so the model treats them as evidence it does not have."""
+    rows = ["\t".join(["q1", "XP_000001.1", "80.0", "100", "20", "0",
+                       "1", "100", "1", "100", "1e-50", "150.0", "120", "130"]),
+            "\t".join(["q1", "XP_000002.1", "70.0", "100", "20", "0",
+                       "1", "100", "1", "100", "1e-40", "140.0", "120", "130"])]
+    table = core.read_diamond(write(tmp_path, "refseq.tsv", "\n".join(rows) + "\n"))
+    assert table["q1"]["n_hits"] == 2
+    assert table["q1"]["n_taxa"] == "", "two RefSeq hits are not two organisms"
+
+    # UniProt in the same shape does give a count, and it is an organism count
+    # rather than a hit count: two proteins from one species are one organism.
+    rows = ["\t".join(["q1", "sp|P1|AAAA_YEAST", "80.0", "100", "20", "0",
+                       "1", "100", "1", "100", "1e-50", "150.0", "120", "130"]),
+            "\t".join(["q1", "sp|P2|BBBB_YEAST", "70.0", "100", "20", "0",
+                       "1", "100", "1", "100", "1e-40", "140.0", "120", "130"]),
+            "\t".join(["q1", "sp|P3|CCCC_ARATH", "60.0", "100", "20", "0",
+                       "1", "100", "1", "100", "1e-30", "130.0", "120", "130"])]
+    table = core.read_diamond(write(tmp_path, "uniprot.tsv", "\n".join(rows) + "\n"))
+    assert table["q1"]["n_hits"] == 3
+    assert table["q1"]["n_taxa"] == 2, "three hits, two organisms"

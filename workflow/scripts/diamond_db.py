@@ -6,12 +6,24 @@ set such as Swiss-Prot. Several files are concatenated rather than passed to
 sanitised.
 
 One thing about the ids is worth knowing and is logged rather than assumed. The
-released models count how many TAXA a candidate's hits come from, and the
-caller reads the taxon out of the subject id as the part before the first
-underscore -- the layout of the OrthoDB partitions the models were trained on.
-A database whose ids carry no taxon leaves every hit in one taxon, so
-`dmd_n_taxa` is 1 everywhere and the DIAMOND rescue, which asks for several
-taxa, never fires. That is a weaker run, not a wrong one.
+released models count how many TAXA a candidate's hits come from, so the taxon
+has to be read out of the subject id, and different databases write it in
+different places:
+
+    OrthoDB   9606_0:001234          the taxid before the first underscore
+    UniProt   sp|Q6GZX4|001R_FRG3G   the species code after the last underscore
+    RefSeq    XP_123456.1            not in the id at all
+
+Reading the wrong part is not noise, it is a different quantity. Taking the
+OrthoDB rule on a UniProt database gives a prefix that is unique per protein,
+so `dmd_n_taxa` becomes the hit count instead of an organism count -- and it
+rises with the number of hits, which is exactly the direction that makes the
+feature look informative. `_combine_core.taxon_of` therefore recognises the
+layout, and answers None for a database that carries no organism, so the taxon
+features are left MISSING rather than filled with a number that is wrong.
+
+This rule surveys the ids once and says which layout it found, because a run
+that silently computes the wrong feature is the failure to avoid here.
 """
 import sys
 from pathlib import Path
@@ -21,22 +33,29 @@ from _proc import run  # noqa: E402
 import _protein_fasta as fasta  # noqa: E402
 
 
-def taxon_of(subject_id):
-    return subject_id.split("_")[0]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _combine_core as core  # noqa: E402
+
+taxon_of = core.taxon_of          # one implementation, not two
 
 
 def survey_ids(path, limit=20000):
-    """(number of ids read, number of distinct taxa in them)."""
-    taxa, n = set(), 0
+    """(number of ids read, number of distinct taxa, number with no taxon)."""
+    taxa, n, untaxed = set(), 0, 0
     with open(path, encoding="utf-8") as handle:
         for line in handle:
             if not line.startswith(">"):
                 continue
             n += 1
-            taxa.add(taxon_of(line[1:].split()[0] if line[1:].split() else ""))
+            parts = line[1:].split()
+            taxon = taxon_of(parts[0] if parts else "")
+            if taxon is None:
+                untaxed += 1
+            else:
+                taxa.add(taxon)
             if n >= limit:
                 break
-    return n, len(taxa)
+    return n, len(taxa), untaxed
 
 
 def main(snakemake):
@@ -53,19 +72,31 @@ def main(snakemake):
             out.write(part.read_text(encoding="utf-8"))
             part.unlink()
 
-    n_ids, n_taxa = survey_ids(merged)
+    n_ids, n_taxa, untaxed = survey_ids(merged)
     if changed:
         print(f"diamond_db: replaced {changed} residue(s) DIAMOND does not "
               f"accept; '.' among them would have hung the search",
               file=sys.stderr)
-    print(f"diamond_db: {n_ids} protein ids, {n_taxa} taxon prefix(es)",
-          file=sys.stderr)
-    if n_ids and n_taxa < 2:
-        print("diamond_db: the protein ids carry no taxon prefix "
-              "(<taxon>_<protein>, as in an OrthoDB partition), so every hit "
-              "counts as one taxon: dmd_n_taxa is 1 throughout and the DIAMOND "
-              "rescue cannot fire. The other protein features are unaffected.",
+    print(f"diamond_db: {n_ids} protein ids, {n_taxa} distinct organism(s), "
+          f"{untaxed} id(s) carrying none", file=sys.stderr)
+    if n_ids and untaxed == n_ids:
+        print("diamond_db: no id in this database names an organism (RefSeq "
+              "accessions and bare protein names do not), so dmd_n_taxa and "
+              "hits_per_taxon are left MISSING rather than guessed, and the "
+              "DIAMOND rescue -- which asks for several organisms -- cannot "
+              "fire. Every other protein feature is unaffected. A database "
+              "with organisms in its ids, such as an OrthoDB partition "
+              "(9606_0:001234) or UniProt (sp|Q6GZX4|001R_FRG3G), gives those "
+              "two features as well.", file=sys.stderr)
+    elif n_ids and untaxed:
+        print(f"diamond_db: {untaxed} of {n_ids} ids name no organism, so a "
+              f"hit against one of those does not count towards dmd_n_taxa. "
+              f"Mixed databases are not wrong, only partly counted.",
               file=sys.stderr)
+    elif n_ids and n_taxa < 2:
+        print(f"diamond_db: every id names the same organism ({n_taxa}), so "
+              f"dmd_n_taxa is 1 throughout and the DIAMOND rescue cannot fire. "
+              f"That is a weaker run, not a wrong one.", file=sys.stderr)
 
     # DIAMOND appends .dmnd unless the name already ends in it.
     run(["diamond", "makedb", "--in", merged.as_posix(), "-d",
