@@ -9,14 +9,14 @@ const LAST = { import_genome: "import", rna_align: "align", rna_assemble: "assem
 
 export class Progress {
   constructor(reads, longReads, proteins) {
-    this.steps = ["import", ...(reads ? [...(longReads ? [] : ["trim"]), "align", "assemble"] : []), ...(proteins && reads ? ["protein"] : []), "predict", "combine", "export"];
+    this.steps = ["import", ...(reads ? [...(longReads ? [] : ["trim"]), "align", "assemble"] : []), "predict", ...(proteins && reads ? ["protein"] : []), "combine", "export"];
     this.state = Object.fromEntries(this.steps.map((s) => [s, "wait"]));
     this.predicting = 0;
   }
   line(text) {
     const start = text.match(/^(?:local)?(?:rule|checkpoint) (\w+):$/);
     if (start) {
-      const step = /^(prot_|diamond)/.test(start[1]) ? "protein" : STEP_OF[start[1]];
+      const step = /^(prot_|diamond_|candidate_proteins$)/.test(start[1]) ? "protein" : STEP_OF[start[1]];
       if (start[1] === "predict_chunk") this.predicting++;
       // A rule that starts means that Snakemake found its inputs done.
       if (step === "align") this.finish("trim");
