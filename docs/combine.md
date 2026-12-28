@@ -238,13 +238,60 @@ coupled. With `combine.enabled` true and `vipsania` absent from
 configuration is not a weaker option, it is the 880-gene deletion above, which is
 worse than leaving the selector off.
 
-Still unconfirmed: all of this is one species. A second genome has to agree
-before the pair is turned on by default.
+## A second species, and what it does and does not confirm
+
+*Phaeodactylum tricornutum* (GCF_000150955.2, 27.4 Mb, 10,414 reference mRNAs,
+46% multi-exon) was run with the threshold **fixed at 0.02** -- nothing was
+chosen on this genome. It is a diatom, so a different clade from the fungal
+regression genome; it is in upstream's published test set; and it has enough
+multi-exon genes to exercise intron evidence, which the other small candidate
+(*Bathycoccus prasinos*, 15% multi-exon) would not have. Reads: SRR41243894.
+Proteins: 116,333 from eight related Stramenopiles, *Phaeodactylum* excluded.
+
+| | exon F1 | transcript F1 | matching transcripts |
+|---|---|---|---|
+| Tiberius alone | 54.1 | 58.5 | 6,236 |
+| Vipsania alone | 56.8 | **61.0** | 6,588 |
+| three slots @ 0.02 | 56.3 | 60.1 | **6,672** |
+
+**Against Tiberius alone it replicates**: exon F1 +2.2, 436 more transcripts
+matched exactly (+7.0%), the same direction as on the regression genome.
+
+**Against the better single tool it does not.** Vipsania alone scores higher on
+both F1 measures here; the combination leads only on exactly matched
+transcripts. That part is consistent across both species (regression genome:
+4,627 combined against 4,374 for Vipsania alone), so the honest claim is
+narrow: the selector reliably buys exact structures, not F1, over whichever
+single tool happens to be best for the organism.
+
+### The threshold does not have one optimum
+
+Swept on this genome, with the sweep reported rather than used:
+
+| t_locus | genes | exon F1 | transcript F1 | matching |
+|---|---|---|---|---|
+| 0.25 | 9,686 | 56.1 | 59.7 | 5,992 |
+| **0.10** | 10,958 | **56.9** | **61.1** | 6,528 |
+| 0.05 | 11,562 | 56.5 | 60.5 | 6,651 |
+| 0.02 | 11,786 | 56.3 | 60.1 | 6,672 |
+| 0.01 | 11,888 | 56.1 | 59.8 | 6,674 |
+
+F1 peaks at 0.10 here and at 0.02 on the regression genome, so the two genomes
+disagree about the best value. **0.02 stays the default because it is the only
+value that never loses exon F1 against Tiberius alone on either genome** -- at
+0.10 the regression genome drops 1.6 points, which the project's own success
+criteria forbid. The curve is shallow between 0.02 and 0.10; what moves is the
+recall/precision trade, not the amount of information the selector has.
 
 ## What is still to measure
 
-* **A second species.** The threshold replicates on held-out sequence of the
-  regression genome, which is not the same as replicating on another organism.
+* **A third species, and a bigger one.** Two genomes agree that the selector
+  beats Tiberius alone and disagree about where the threshold belongs. Both are
+  under 30 Mb.
+* **Whether the selector earns its place against Vipsania alone.** On exact
+  structures it does, on F1 it does not, and no measurement yet separates
+  "RNA-seq is helping" from "Vipsania is a better ab initio tool for this
+  organism".
 * **The fourth slot.** Upstream's `drusilla` is a second ORF caller over the same
   StringTie assembly. Whether a second caller in that slot lets the threshold
   rise back towards 0.25 -- so that the selector filters as well as adds -- is
