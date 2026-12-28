@@ -36,11 +36,20 @@ afterwards leaves run-state management inconsistent.
   *Tilletiopsis washingtonensis*, which their fixtures use and which is already
   the regression genome here (docs/evaluation.md).
 * compleasm on osx-arm64 (docs/platform_gaps.md).
-* Whether to adopt Paludamentum's protein-evidence path, which would bring
-  DIAMOND (GPL-3) into the bundle as the first copyleft dependency. Permitted,
-  but decide it deliberately instead of inheriting it. See
-  THIRD_PARTY_LICENSES.md. **Deferred for the first release (2026-12-28): the
-  measured cost of running without it is about 5% of loci and no change of
-  structure, so the release ships without a protein database and
-  `combine.protein_evidence` carries the switch** (docs/combine.md).
+* ~~Whether to adopt Paludamentum's protein-evidence path~~ **Closed
+  (2026-12-28, macarima): it goes into the first release.** It brings DIAMOND
+  (GPL-3) in as the bundle's first copyleft dependency, which the release
+  carries deliberately -- pinned source and our Windows patch ship beside the
+  installer (THIRD_PARTY_LICENSES.md). The reason given was non-model
+  organisms, where a protein database finds conserved genes that are simply not
+  expressed in the sample the reads came from. `combine.protein_evidence` is
+  off by default for the licence, not for accuracy (docs/combine.md).
+* **Whether miniprot's own models get a candidate slot.** Open, and the reason
+  protein-only runs pass the prediction through: upstream's four slots are two
+  ab initio predictors and two ORF callers on assembled transcripts, so none of
+  them means "a protein aligner placed this". Giving miniprot one would have the
+  model read those structures as transcript ORFs, and upstream's tier table puts
+  a candidate only one transcript tool proposes at the lowest tier anyway.
+  Doing it properly means retraining with the slot, which needs annotated
+  genomes. Until then protein evidence only acts where there are reads.
 * Whether Red stays in the bundle at all (docs/masking.md).

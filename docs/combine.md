@@ -39,23 +39,77 @@ A base counts as covered from two reads, a junction as supported from two
 spliced reads: upstream's training defaults, which is the only reason to prefer
 them to any other number.
 
-## The protein evidence this mode does not have
+## Protein evidence
 
-Upstream ships four models. None covers "RNA-seq but no protein database",
-which is exactly this mode, and the protein-only model's features are the
-evidence model's minus precisely the six RNA features -- so the mirror image is
-the one we need.
+The 23 protein and DIAMOND features are computed whenever the run has protein
+evidence, so the released model then runs on the vector it was trained on. Nine
+come from miniprot, which the pipeline already had; fourteen come from DIAMOND,
+which `combine.protein_evidence: diamond` turns on.
 
-We run the full evidence model with its 23 protein and DIAMOND features
-missing. Measured on upstream's own 300-candidate fixture for *Tilletiopsis
+Nine from miniprot. Upstream reads miniprothint, whose score column counts how
+many proteins place each intron; miniprot's own GFF carries the same evidence
+one alignment at a time, so the count is made here, over distinct proteins
+rather than over rows. A start hint is an alignment reaching the protein's
+first residue, which is the same evidence one step before a `start_codon`
+feature. The approximations are two: a gap shorter than 20 bp is a frameshift
+rather than a splice site, and miniprot does not check for an ATG the way
+miniprothint does.
+
+Fourteen from DIAMOND. Each candidate geneset's proteins are searched against
+the proteins the sample table names, and a table is keyed by the tool it was
+built from -- a hit belongs to the transcript that was searched, and a
+structure two tools predicted takes the better of its two hits. Two of the
+features count **taxa**, which the caller reads from the subject id as the part
+before the first underscore, the layout of the OrthoDB partitions the models
+were trained on. A database with any other id layout leaves every hit in one
+taxon; `diamond_db` logs that rather than letting it pass for a measurement.
+
+### Without a protein database
+
+The 23 features stay NaN, which is the one combination no released model
+covers: the protein-only model's features are the evidence model's minus
+precisely the six RNA features, so the mirror image is the one that would be
+needed. Measured on upstream's own 300-candidate fixture for *Tilletiopsis
 washingtonensis*: mean P falls from 0.410 to 0.361, 166 loci become 157, and all
 157 keep the same primary structure. **The cost is genes that never open, not
-wrong genes**, and `combine.protein_evidence` is where the protein path will be
-switched on to buy them back.
+wrong genes.**
 
 The thresholds stay at the model's own values. Lowering the locus threshold
 recovers most of those loci, but that fixture carries no reference labels, so
 nothing in it says whether what a lower threshold recovers is right.
+
+### Why protein evidence needs the reads
+
+Without RNA-seq there is no second candidate source, so every locus holds
+exactly one structure and the selector can only drop it, never improve it.
+Upstream does not put miniprot's models in the candidate pool -- its four slots
+are two ab initio predictors and two ORF callers on the assembled transcripts,
+so no slot means "a protein aligner placed this". Giving miniprot a slot of its
+own would have the model read those structures as transcript ORFs, and
+upstream's tier table puts a candidate only one transcript tool proposes at the
+lowest tier anyway. Doing it properly means retraining with that slot, which
+needs annotated genomes. So a protein-only run passes the prediction through
+and logs that it did; `docs/roadmap.md` carries the open question.
+
+### Why it is off by default
+
+Not accuracy. DIAMOND is GPL-3 and the first copyleft tool in the bundle, so
+its pinned source and our Windows patch have to ship beside the installer. A
+run that pulls it in should say so rather than acquire it by having a column
+filled in. With the column filled and the switch off, miniprot still runs and
+its hints are still used.
+
+### One measured thing about DIAMOND
+
+`diamond blastp` hangs on a residue it does not recognise. A single `.` in one
+query stops it at "Loading query sequences" and it never returns -- no error,
+no warning, no timeout. `*`, `-` and `X` in the same position all run
+normally. This matters because `.` is a conventional gap mark and gffread
+writes one wherever a CDS is not a whole number of codons, which is what
+miniprot leaves at a frameshift; a user's own protein file may hold anything.
+So every unaccepted residue becomes `X` before DIAMOND sees it. Only `.` is
+known to hang, but after watching one character do that, an unverified
+character is not worth a run.
 
 ## The RNA-seq rescue, and why it is on
 
