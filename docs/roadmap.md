@@ -4,10 +4,10 @@ From the design doc. Stages 1-4 are the product; 5-7 are research on top.
 
 | Stage | What | State |
 |---|---|---|
-| 1 | Fork Tiberius, reproduce baseline, pin evaluation (gffcompare + compleasm + OMArk) | in progress |
-| 2 | Snakemake preprocessing plumbing | scaffolded |
-| 3 | Tier 1 post-hoc combination (always shipped, the baseline guarantee) | implemented, unmeasured on real data (docs/combine.md) |
-| 4 | GUI shell and install wizard | not started |
+| 1 | Fork Tiberius, reproduce baseline, pin evaluation (gffcompare + compleasm + OMArk) | in progress; nine of the ten small genomes measured (benchmarks/stage1_reproduction.tsv) |
+| 2 | Snakemake preprocessing plumbing | implemented |
+| 3 | Tier 1 post-hoc combination (always shipped, the baseline guarantee) | implemented, measured on three species, on by default with RNA-seq (docs/combine.md) |
+| 4 | GUI shell and install wizard | Windows app in testing (gui/README.md); macOS follows Windows |
 | 5 | Tier 2 training distribution and model-package format | not started |
 | 6 | Tier 3 evidence injection into HMM emissions (research) | not started |
 | 7 | Multi-isoform decoding | not started |
