@@ -123,7 +123,7 @@ def test_evidence_rules_end_to_end(tmp_path):
     assert targets[3].read_text().startswith("masked-by-red"), targets[3].read_text()
     assert b"\r" not in targets[2].read_bytes()
     # The resource model is fitted to max_rss, so it has to count child processes here too.
-    bench = (toy / "benchmark" / "rna_align.tsv").read_text(encoding="utf-8")
+    bench = next((toy / "benchmark").glob("rna_align_[0-9]*.tsv")).read_text(encoding="utf-8")
     print(bench)
     head, row = (line.split("\t") for line in bench.splitlines()[:2])
     assert float(dict(zip(head, row))["max_rss"]) > 50, bench
