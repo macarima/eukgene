@@ -138,13 +138,15 @@ fn snakemake(app: &AppHandle) -> Answer<Command> {
     let engine = engine();
     let scripts = engine.join("env").join(if cfg!(windows) { "Scripts" } else { "bin" });
     let tiberius = std::fs::read_to_string(engine.join("tiberius.txt")).map_err(|_| "engine")?;
-    let mut path = vec![engine.join("bin"), scripts.clone()];
+    let vipsania = engine.join("vipsania");
+    let mut path = vec![engine.join("bin"), scripts.clone(), vipsania.join(scripts.file_name().unwrap())];
     path.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()));
     let mut command = Command::new(scripts.join(if cfg!(windows) { "python.exe" } else { "python" }));
     command.args(["-u", "-m", "snakemake"])
         .env("PATH", std::env::join_paths(path).map_err(|e| e.to_string())?)
         .env("PYTHONUTF8", "1")
         .env("TIBERIUS_HOME", tiberius.trim())
+        .env("VIPSANIA_CACHE", vipsania)
         .current_dir(shipped(app, "pipeline")?);
     Ok(command)
 }

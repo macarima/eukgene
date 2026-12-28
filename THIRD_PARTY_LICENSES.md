@@ -10,6 +10,7 @@ Keep the two in step: a tool added to an env file belongs here and there.
 | Tool | Licence | How it is used | Bundled |
 |---|---|---|---|
 | Tiberius 2.0 | MIT | forked; the prediction backbone | yes |
+| Vipsania 1.1.0 | MIT | second prediction, for runs that combine RNA-seq | no, installed from PyPI |
 | bricks2marble | MIT | Tiberius dependency (data structures, pre/postprocessing) | yes, transitively |
 | hidten | MIT | Tiberius dependency (differentiable HMM) | yes, transitively |
 | ONNX Runtime | MIT | CPU/GPU inference | yes |

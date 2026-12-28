@@ -5,13 +5,14 @@ const STEP_OF = {
   combine: "combine", extract_proteins: "export", export_results: "export",
 };
 // The rule that ends each step.
-const LAST = { import_genome: "import", rna_align: "align", rna_assemble: "assemble", predict_gather: "predict", combine: "combine", export_results: "export" };
+const LAST = { import_genome: "import", rna_align: "align", rna_assemble: "assemble", combine: "combine", export_results: "export" };
 
 export class Progress {
   constructor(reads, longReads, proteins) {
     this.steps = ["import", ...(reads ? [...(longReads ? [] : ["trim"]), "align", "assemble"] : []), "predict", ...(proteins && reads ? ["protein"] : []), "combine", "export"];
     this.state = Object.fromEntries(this.steps.map((s) => [s, "wait"]));
     this.predicting = 0;
+    this.predictors = reads ? 2 : 1; // RNA-seq adds a second one
   }
   line(text) {
     const start = text.match(/^(?:local)?(?:rule|checkpoint) (\w+):$/);
@@ -27,6 +28,7 @@ export class Progress {
     const end = text.match(/^Finished jobid: \d+ \(Rule: (\w+)\)/);
     if (end) {
       if (end[1] === "predict_chunk") this.predicting--;
+      if (end[1] === "predict_gather" && --this.predictors === 0) this.finish("predict");
       if (LAST[end[1]]) this.finish(LAST[end[1]]);
     }
     return Boolean(start || end);

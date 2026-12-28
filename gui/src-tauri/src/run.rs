@@ -26,6 +26,10 @@ impl Settings {
         self.output.join(&self.name)
     }
 
+    pub fn predictors(&self) -> &'static [&'static str] {
+        if self.reads.is_empty() { &["tiberius"] } else { &["tiberius", "vipsania"] }
+    }
+
     pub fn uses_proteins(&self) -> bool {
         !self.proteins.is_empty() && !self.reads.is_empty()
     }
@@ -58,6 +62,19 @@ pub fn target(s: &Settings) -> String {
     format!("{}/work/{}/exported.txt", posix(&s.dir()), s.name)
 }
 
+/// Vipsania's own name for the group of a Tiberius model.
+fn vipsania_group(model: &str) -> &'static str {
+    match model {
+        "fungi" => "Fungi",
+        "insecta" => "Insecta",
+        "mammalia_nosofttmasking_v2" | "vertebrates" => "Vertebrata",
+        "angiosperms" => "Streptophyta",
+        "chlorophyta" => "Chlorophyta",
+        "diatoms" => "Stramenopiles",
+        _ => "Other",
+    }
+}
+
 /// Writes samples.tsv and config.yaml. JSON is valid YAML and needs no quoting rules.
 pub fn write_config(s: &Settings, genome: &Path, bases: u64) -> std::io::Result<()> {
     // Windows does not allow "|" in a path.
@@ -77,8 +94,10 @@ pub fn write_config(s: &Settings, genome: &Path, bases: u64) -> std::io::Result<
         "io": {"export_dir": posix(&s.output)},
         "hardware": {"gpu": false},
         "evaluate": off,
+        // RNA-seq changes the genes only when the combine step is on, and that step needs Vipsania's prediction too.
+        "predictors": {"active": s.predictors(), "vipsania": {"model": vipsania_group(&s.model)}},
         // Proteins only act on candidates that RNA-seq brings. DIAMOND is GPL-3, so it runs only when it has a use.
-        "combine": {"protein_evidence": if s.uses_proteins() { "diamond" } else { "none" }},
+        "combine": {"enabled": !s.reads.is_empty(), "protein_evidence": if s.uses_proteins() { "diamond" } else { "none" }},
         "rna": {"read_type": if s.long_reads { "long" } else { "short" }, "paired": s.paired},
     });
     std::fs::write(s.dir().join("config.yaml"), serde_json::to_string_pretty(&config)?)
@@ -86,7 +105,11 @@ pub fn write_config(s: &Settings, genome: &Path, bases: u64) -> std::io::Result<
 
 /// (chunks with a prediction, all chunks), once the genome has been split.
 pub fn chunks(s: &Settings) -> Option<(usize, usize)> {
-    let dir = s.dir().join("work").join(&s.name).join("predict/tiberius");
+    s.predictors().iter().filter_map(|p| chunks_of(&s.dir().join("work").join(&s.name).join("predict").join(p)))
+        .reduce(|a, b| (a.0 + b.0, a.1 + b.1))
+}
+
+fn chunks_of(dir: &Path) -> Option<(usize, usize)> {
     let manifest: serde_json::Value =
         serde_json::from_slice(&std::fs::read(dir.join("chunks/manifest.json")).ok()?).ok()?;
     let all = manifest["chunks"].as_array()?;
@@ -173,7 +196,10 @@ mod tests {
         let c: serde_json::Value = serde_json::from_slice(&std::fs::read(s.dir().join("config.yaml")).unwrap()).unwrap();
         assert_eq!(c["rna"]["paired"], true);
         assert_eq!(c["combine"]["protein_evidence"], "diamond");
+        assert_eq!(c["combine"]["enabled"], true);
+        assert_eq!(c["predictors"]["active"], json!(["tiberius", "vipsania"]));
         s.reads.clear();
+        assert_eq!(s.predictors(), ["tiberius"]);
         assert!(!s.uses_proteins());
     }
 

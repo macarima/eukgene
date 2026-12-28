@@ -35,6 +35,15 @@ test("proteins have a step only together with RNA-seq", () => {
   }
 });
 
+test("with RNA-seq the prediction ends after both predictors", () => {
+  const p = new Progress(true, false);
+  p.line("rule predict_chunk:");
+  p.line("Finished jobid: 6 (Rule: predict_gather)");
+  assert.equal(p.state.predict, "run");
+  p.line("Finished jobid: 7 (Rule: predict_gather)");
+  assert.equal(p.state.predict, "ok");
+});
+
 test("every language has the same texts", () => {
   assert.deepEqual(Object.keys(TEXT.ko), Object.keys(TEXT.en));
 });

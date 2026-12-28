@@ -35,6 +35,39 @@ async function either(good, n) {
   if (await page.isVisible("#error")) throw new Error(await page.textContent("#error"));
 }
 
+async function checkResult(name) {
+  const genes = Number(await page.textContent("#numbers dd"));
+  const files = fs.readdirSync(path.join(work, name));
+  console.log(name, genes, "genes;", files.join(", "));
+  if (!(genes > 30)) throw new Error("too few genes");
+  for (const f of ["final.gff3", "proteins.fa", "citations.bib"]) if (!files.includes(f)) throw new Error("missing " + f);
+  if (await page.isVisible("#error")) throw new Error(await page.textContent("#error"));
+}
+
+/** Read pairs of 2 x 100 bases, evenly along each coding sequence, to a depth of about 20. */
+function makeReads(gff, genome) {
+  const other = { A: "T", C: "G", G: "C", T: "A", N: "N" };
+  const reverse = (s) => [...s].reverse().map((c) => other[c] ?? "N").join("");
+  const parts = {};
+  for (const f of fs.readFileSync(gff, "utf8").split("\n").map((l) => l.split("\t")))
+    if (f[2] === "CDS") (parts[/Parent=([^;]+)/.exec(f[8])[1]] ??= []).push([Number(f[3]), Number(f[4])]);
+  const pairs = [[], []];
+  let n = 0;
+  for (const cds of Object.values(parts)) {
+    const s = cds.sort((a, b) => a[0] - b[0]).map(([from, to]) => genome.slice(from - 1, to)).join("");
+    const length = Math.min(250, s.length);
+    for (let i = 0; ; i += 10) {
+      const at = Math.min(i, s.length - length);
+      const piece = s.slice(at, at + length);
+      const ends = [piece.slice(0, 100), reverse(piece).slice(0, 100)];
+      if (n++ % 2) ends.reverse(); // reads come from both strands
+      ends.forEach((r, k) => pairs[k].push(`@r${n}/${k + 1}\n${r}\n+\n${"I".repeat(r.length)}\n`));
+      if (at < i || at === s.length - length) break;
+    }
+  }
+  pairs.forEach((p, k) => fs.writeFileSync(path.join(work, `rna_${k + 1}.fq.gz`), zlib.gzipSync(p.join(""))));
+}
+
 try {
   await page.waitForSelector("#setup:not([hidden])");
   await page.selectOption("#lang", "ko");
@@ -66,12 +99,27 @@ try {
   await page.waitForSelector("body[data-browser]", minutes(1));
   await page.waitForTimeout(3000);
   await picture("4-result");
-  const genes = Number(await page.textContent("#numbers dd"));
-  const files = fs.readdirSync(path.join(work, "yeast"));
-  console.log(genes, "genes;", files.join(", "));
-  if (!(genes > 30)) throw new Error("too few genes");
-  for (const f of ["final.gff3", "proteins.fa", "citations.bib"]) if (!files.includes(f)) throw new Error("missing " + f);
-  if (await page.isVisible("#error")) throw new Error(await page.textContent("#error"));
+  await checkResult("yeast");
+
+  // Again with evidence: reads and proteins made from the genes just found.
+  makeReads(path.join(work, "yeast", "final.gff3"), fasta.replace(/^>.*$/m, "").replace(/\s/g, "").toUpperCase());
+  await page.click("#nav-new");
+  await page.fill("#name", "yeast_rna");
+  await page.evaluate(([reads, proteins]) => { window.eukgene.addReads(reads); return window.eukgene.addProteins([proteins]); },
+    [[path.join(work, "rna_2.fq.gz"), path.join(work, "rna_1.fq.gz")], path.join(work, "yeast", "proteins.fa")]);
+  await picture("5-evidence");
+  await page.click("#start");
+  await page.waitForSelector("#progress:not([hidden])", minutes(1));
+  await page.waitForSelector("#result:not([hidden]), #resume:not([hidden])", minutes(40));
+  if (await page.isVisible("#resume")) throw new Error("the run with evidence failed");
+  await page.waitForTimeout(5000);
+  await picture("6-evidence-result");
+  await checkResult("yeast_rna");
+  const summary = JSON.parse(fs.readFileSync(path.join(work, "yeast_rna", "work", "yeast_rna", "combine_summary.json"), "utf8"));
+  console.log(JSON.stringify(summary));
+  if (!summary.rnaseq || !(summary.support.full + summary.support.single_exon > 30)) throw new Error("the reads were not used");
+  const cited = fs.readFileSync(path.join(work, "yeast_rna", "citations.bib"), "utf8").toLowerCase();
+  for (const tool of ["vipsania", "diamond"]) if (!cited.includes(tool)) throw new Error(tool + " did not run");
 } catch (e) {
   await picture("failed").catch(() => {});
   console.log(await page.evaluate(() => document.querySelector("#setup-log").textContent.slice(-3000) + "\n----\n" + document.querySelector("#log").textContent.slice(-6000)));
