@@ -822,9 +822,14 @@ def rna_is_paired(sample, reads):
         raise WorkflowError(
             f"rna.paired is {value!r}; expected true, false or auto."
         )
-    # An even number of short-read files is the paired layout: R1|R2 for one
-    # run, R1|R2|R1|R2 for two. An odd number cannot be paired at all.
-    return rna_read_type() == "short" and len(reads) >= 2 and len(reads) % 2 == 0
+    # Exactly two short-read files, and no wider. Parity cannot tell two pairs
+    # from four single-end runs, and several single-end runs for one sample is
+    # ordinary, not unusual -- the single-end path exists because of it. The
+    # wrong guess is the expensive direction: fastp would pair run 1 with run 2
+    # as mates and minimap2 would then drop every read past the shortest file's
+    # length, with no error at all. More than one pair is supported, but it has
+    # to be stated with rna.paired: true rather than counted.
+    return rna_read_type() == "short" and len(reads) == 2
 
 
 def rna_trimming_enabled():

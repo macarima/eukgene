@@ -1045,3 +1045,40 @@ def test_omark_commands_match_upstreams_own_ci():
 
     with pytest.raises(TypeError):
         mod.build_omark_command("out.omamer", "LUCA.h5", "outdir")
+
+
+def test_auto_never_guesses_paired_beyond_two_files():
+    """`auto` stays at exactly two short-read files, by behaviour not by text.
+
+    Parity cannot separate two pairs from four single-end runs, and several
+    single-end runs for one sample is ordinary. The wrong direction is the
+    expensive one: a sample guessed paired has fastp pair run 1 with run 2 as
+    mates, and minimap2's splice:sr then drops every read past the shortest
+    file's length -- 25,000 in, 10,000 out when it was measured -- with no
+    error anywhere. More than one pair is supported, but through
+    `rna.paired: true`, which is a statement rather than a count.
+    """
+    rules = Path(__file__).resolve().parents[1] / "workflow" / "rules"
+    source = (rules / "common.smk").read_text()
+    start = source.index("def rna_is_paired(")
+    end = source.index("\ndef ", start + 1)
+
+    def paired_for(files, setting="auto", read_type="short"):
+        scope = {
+            "config": {"rna": {"paired": setting}},
+            "rna_read_type": lambda: read_type,
+            "WorkflowError": ValueError,
+        }
+        exec(compile(source[start:end], "common.smk", "exec"), scope)
+        return scope["rna_is_paired"]("s", files)
+
+    assert paired_for(["r1.fq", "r2.fq"]) is True
+    for n in (1, 3, 4, 5, 6, 8):
+        assert paired_for([f"r{i}.fq" for i in range(n)]) is False, n
+    # Long reads are never paired, whatever the count.
+    assert paired_for(["a.fq", "b.fq"], read_type="long") is False
+    # An explicit statement still carries any number of pairs.
+    assert paired_for([f"r{i}.fq" for i in range(4)], setting="true") is True
+    assert paired_for(["r1.fq", "r2.fq"], setting="false") is False
+    with pytest.raises(ValueError):
+        paired_for(["r1.fq", "r2.fq"], setting="maybe")
