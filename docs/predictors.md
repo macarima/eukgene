@@ -68,6 +68,27 @@ produces per-predictor outputs. That is the point of fixing the structure now.
 
 ## Running Vipsania: what had to be settled
 
+### `-p` is not a thread count, and not safe to vary
+
+Upstream reads `-p` as the degree of parallelisation inside the HMM; left
+alone it picks a divisor of the state count near its square root. This
+workflow used to pass half the rule's threads, which is a different quantity.
+Measured on 0.5 Mb of *Arabidopsis* chromosome 1, four cores:
+
+| `-p` | wall | genes | output |
+|---|---|---|---|
+| 2 | 151 s | 145 | identical to upstream's choice |
+| 8 | 142 s | 145 | identical to upstream's choice |
+| left alone | 140 s | 145 | -- |
+| **1** | **323 s** | **124** | **different** |
+
+So it was never the reason a genome takes hours. The reason it now goes
+unset is sharper than tidiness: at 1 the annotation loses 21 of 145 genes and
+takes twice as long, and the old formula handed 1 to any two-core machine.
+The accuracy of a run depended on the core count of the machine it ran on.
+Measurements made with four cores (the regression genome and both validation
+species) used 2 and are unaffected.
+
 Add `vipsania` to `predictors.active`. Four things were decided by running it
 rather than by reading about it.
 

@@ -327,7 +327,7 @@ def apply_id_prefix(gff3_path, prefix):
     tmp.replace(path)
 
 
-def build_vipsania_command(fasta, gff3, model, *, batch_size, threads,
+def build_vipsania_command(fasta, gff3, model, *, batch_size, parallel,
                            group_limit, entrypoint=None):
     """`vipsania annotate <model> <fasta>`.
 
@@ -340,14 +340,34 @@ def build_vipsania_command(fasta, gff3, model, *, batch_size, threads,
     sequence is annotated at once. 200 kb held the peak to 4.75 GiB on the
     regression genome, which fits the 16 GB floor with the aligner's index build
     excluded by the peak_mem token.
+
+    `-p` is NOT a thread count. Upstream reads it as the degree of
+    parallelisation inside the HMM and, left alone, picks a divisor of the
+    state count near its square root (cli/annotate.py). We passed half the
+    rule's threads, which is a different quantity and need not divide anything.
+    Measured on 0.5 Mb of Arabidopsis chromosome 1, four cores:
+
+        -p 2      151 s   145 genes   byte-identical to upstream's choice
+        -p 8      142 s   145 genes   byte-identical to upstream's choice
+        default   140 s   145 genes
+        -p 1      323 s   124 genes   DIFFERENT, and twice as slow
+
+    So it is not the reason a genome takes hours. But **it is not an
+    output-invariant knob either**: at 1 the annotation loses 21 of 145 genes
+    and takes longer, which is what a two-core machine got when this passed
+    half the rule's threads. That is the whole reason it is now left alone --
+    not tidiness, but that the old formula made the result depend on the core
+    count. Pass it only through `predictors.vipsania.parallel`, and do not
+    pass 1.
     """
     cmd = list(entrypoint or ["vipsania"]) + [
         "annotate", str(model), str(fasta),
         "-o", str(gff3),
         "-B", str(int(batch_size)),
         "--group_limit", str(int(group_limit)),
-        "-p", str(int(threads)),
     ]
+    if parallel is not None:
+        cmd += ["-p", str(int(parallel))]
     return cmd
 
 
@@ -361,7 +381,7 @@ def run_vipsania(snakemake, out_gff3, use_gpu):
         out_gff3,
         snakemake.params.model_cfg,
         batch_size=batch_size,
-        threads=max(int(snakemake.threads or 1) // 2, 1),
+        parallel=options.get("parallel"),
         group_limit=options.get("group_limit", 200_000),
     )
     env = dict(os.environ)
