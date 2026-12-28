@@ -9,7 +9,7 @@ set -euo pipefail
 H=$(cd "$(dirname "$0")" && pwd); S=$H/build/src; L=$H/build/linux
 rm -rf "$L"; mkdir -p "$L/bin"; cd "$L"
 # Pristine upstream sources: none of the Windows changes are in the reference.
-for d in minimap2 miniprot htslib samtools stringtie gffcompare gffread gclib Red fastp isa-l libdeflate highway diamond; do
+for d in minimap2 miniprot htslib samtools stringtie gffcompare gffread gclib fastp isa-l libdeflate highway diamond; do
   git clone -q "$S/$d" "$d" 2>/dev/null
 done
 git -C "$S/htslib/htscodecs" archive --prefix=htscodecs/ HEAD | tar x -C htslib
@@ -24,7 +24,6 @@ make -s $J -C minimap2; make -s $J -C miniprot
 make -s $J -C stringtie HTSLIB="$L/htslib" LIBBZ2= LIBLZMA= LIBDEFLATE= release
 make -s $J -C gffcompare GCLIB="$L/gclib" release
 make -s $J -C gffread GCLIB="$L/gclib" release
-(cd Red/src_2.0; mkdir -p ../bin/{exception,utility,nonltr}; make -s $J CXX=g++ red)
 cmake_lib() {
   local d=$1; shift
   cmake -S "$d" -B "$d-build" -Wno-dev -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF "$@" > /dev/null
@@ -42,4 +41,8 @@ make -s $J -C fastp INCLUDE_DIRS="$L/fastp-deps $L/libdeflate $L/highway" LIBRAR
 cmake_lib diamond
 cp diamond-build/diamond bin/
 for t in fastp minimap2 miniprot samtools stringtie gffcompare gffread; do cp "$t/$t" bin/; done
-cp Red/bin/Red bin/
+if [ -d "$S/Red" ]; then  # only when build.sh was asked for it
+  git clone -q "$S/Red" Red
+  (cd Red/src_2.0; mkdir -p ../bin/{exception,utility,nonltr}; make -s $J CXX=g++ red)
+  cp Red/bin/Red bin/
+fi

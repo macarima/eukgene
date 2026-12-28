@@ -223,7 +223,9 @@ build_diamond() {
   cp "$O/diamond/diamond.exe" "$B/diamond.exe"
 }
 
-for t in ${*:-minimap2 miniprot samtools stringtie gffcompare gffread red fastp diamond}; do
+# Red is built only when it is named. Its repository states no licence, and what
+# this builds is uploaded, which would be distributing it.
+for t in ${*:-minimap2 miniprot samtools stringtie gffcompare gffread fastp diamond}; do
   echo "== $t"; (build_"$t")
 done
 # Without the manifest a tool cannot open a path with Korean letters.

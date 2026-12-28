@@ -1,8 +1,9 @@
 # Native Windows builds of the external tools
 
-minimap2, miniprot, samtools, StringTie, gffcompare, gffread, Red and fastp as plain
+minimap2, miniprot, samtools, StringTie, gffcompare, gffread, fastp and DIAMOND as plain
 64-bit `.exe` files. No WSL, Cygwin or MSYS2, and no DLLs beyond the ones Windows
-ships.
+ships. Red can be built too (`build.sh red`), but not by default: its repository
+states no licence, and the builds are uploaded.
 
 ```
 build.sh          cross-compiles them on Linux with mingw-w64 -> build/bin/*.exe

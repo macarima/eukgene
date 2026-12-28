@@ -50,9 +50,11 @@ run diamond blastp -q pep.dmd.fa -d prots -p 1 --quiet -o dmd.tsv \
 sort -o dmd.tsv dmd.tsv
 rm -f prots.dmnd
 
-echo "red"
-mkdir -p red_in red_msk red_rpt; cp genome.fa red_in/
-run Red -gnm red_in -msk red_msk -rpt red_rpt > /dev/null
+if [ -f "$BIN/Red$X" ]; then
+  echo "red"
+  mkdir -p red_in red_msk red_rpt; cp genome.fa red_in/
+  run Red -gnm red_in -msk red_msk -rpt red_rpt > /dev/null
+fi
 
 echo "fastp"
 run fastp -w 4 -2 -c -i R1.fq.gz -I R2.fq.gz -o t1.fq.gz -O t2.fq.gz -j pe.json -h pe.html 2>/dev/null
