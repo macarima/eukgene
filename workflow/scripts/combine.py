@@ -61,13 +61,19 @@ def support_of(structure):
 
 
 def origin_of(structure, locus_tools):
-    """Where the chosen structure came from, in terms a user can act on."""
+    """Where the chosen structure came from, in terms a user can act on.
+
+    The names used to say "rnaseq", because the pool was Tiberius plus the
+    transcript ORFs and nothing else could propose a gene. Vipsania can, so
+    a gene credited to RNA-seq may be one no read ever touched. The names are
+    now about agreement, and the tools themselves are listed beside them.
+    """
     tools = structure["tools"]
     if "tiberius" in tools and len(tools) > 1:
-        return "tiberius_rnaseq"          # both agree on exactly this structure
+        return "agreed"                  # tiberius and another tool, exactly
     if "tiberius" in tools:
         return "tiberius"
-    return "rnaseq_replaced" if "tiberius" in locus_tools else "rnaseq_added"
+    return "replaced" if "tiberius" in locus_tools else "added"
 
 
 def phases(segments, strand):
@@ -89,6 +95,7 @@ def gff3_for_locus(members, gene_id):
     locus_tools = set().union(*(s["tools"] for s in members))
     primary = kept[0]
     gene_attrs = (f"ID={gene_id};origin={origin_of(primary, locus_tools)};"
+                  f"tools={','.join(sorted(primary['tools']))};"
                   f"rna_support={support_of(primary)};p={primary['p']:.4f}")
     lines = [f"{contig}\teukgene\tgene\t{lo}\t{hi}\t.\t{strand}\t.\t{gene_attrs}"]
     for n, structure in enumerate(kept, 1):
@@ -143,10 +150,10 @@ def summary(rnaseq, counts, candidates=0, loci=0):
     return {
         "rnaseq": rnaseq,
         "genes_total": counts.get("genes", 0),
-        "genes_kept": counts.get("tiberius", 0) + counts.get("tiberius_rnaseq", 0),
-        "genes_agreed": counts.get("tiberius_rnaseq", 0),
-        "genes_replaced": counts.get("rnaseq_replaced", 0),
-        "genes_added": counts.get("rnaseq_added", 0),
+        "genes_kept": counts.get("tiberius", 0) + counts.get("agreed", 0),
+        "genes_agreed": counts.get("agreed", 0),
+        "genes_replaced": counts.get("replaced", 0),
+        "genes_added": counts.get("added", 0),
         "isoforms": counts.get("isoforms", 0),
         "candidates": candidates,
         "loci": loci,

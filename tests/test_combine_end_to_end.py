@@ -383,3 +383,24 @@ def test_the_selector_refuses_to_run_with_two_empty_slots(tmp_path):
     assert done.returncode != 0, "a dry run must already refuse this"
     combined = done.stdout + done.stderr
     assert "vipsania" in combined and "880" in combined
+
+
+def test_a_gene_no_read_touched_is_not_credited_to_rna_seq(tmp_path):
+    """Found by the GUI thread: with Vipsania in the pool, "added by RNA-seq"
+    can name a gene no read ever touched, because anything that is not
+    Tiberius used to be the transcript ORFs by definition."""
+    source = (Path(__file__).resolve().parents[1] / "workflow" / "scripts")
+    sys.path.insert(0, str(source))
+    import combine
+
+    assert combine.origin_of({"tools": {"tiberius"}}, {"tiberius"}) == "tiberius"
+    assert combine.origin_of({"tools": {"tiberius", "td2"}},
+                             {"tiberius", "td2"}) == "agreed"
+    # Vipsania alone at a locus Tiberius never called. The old name for this
+    # was "rnaseq_added", which is a claim about the reads.
+    assert combine.origin_of({"tools": {"vipsania"}}, {"vipsania"}) == "added"
+    assert combine.origin_of({"tools": {"vipsania"}},
+                             {"vipsania", "tiberius"}) == "replaced"
+    assert not any("rnaseq_added" in line or "rnaseq_replaced" in line
+                   for line in (source / "combine.py").read_text(
+                       encoding="utf-8").splitlines())
