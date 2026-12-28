@@ -1167,6 +1167,32 @@ def combine_enabled():
     return bool((config.get("combine") or {}).get("enabled", False))
 
 
+def validate_combine_pairing():
+    """The selector may only be switched on with a third candidate slot filled.
+
+    Measured on the regression genome: with `tiberius` and `td2` alone the
+    selector deleted 880 genes the prediction had exactly right, because the
+    model splits on `by_vipsania` and `by_drusilla` and reads an absent tool as
+    a tool that disagrees. Adding `vipsania` turns that into a gain. Switching
+    the selector on without it is therefore not a weaker configuration, it is a
+    worse annotation than not switching it on at all -- so this refuses rather
+    than warns. docs/combine.md has the table.
+    """
+    if not combine_enabled():
+        return
+    if "vipsania" in PREDICTORS:
+        return
+    raise WorkflowError(
+        "combine.enabled is true but predictors.active does not include "
+        "'vipsania'. With only the ab initio prediction and the transcript "
+        "ORFs, two of the selector's four candidate slots are empty and it "
+        "deletes genes the prediction had right -- 880 of them on the "
+        "regression genome, which is worse than leaving the selector off. Add "
+        "vipsania to predictors.active, or set combine.enabled to false. See "
+        "docs/combine.md."
+    )
+
+
 def combine_inputs(wildcards):
     """Tier 1 inputs.
 
@@ -1216,6 +1242,7 @@ def diamond_tools(sample):
 # Resolved once at load rather than per job: the preset and StringTie's mode
 # have to agree, and a dry run should show which one the reads chose.
 RESOLVED_READ_TYPE = _resolve_read_type()
+validate_combine_pairing()
 
 
 # Resolved once rather than per job: nvidia-smi must not be shelled out to for

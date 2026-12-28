@@ -127,16 +127,27 @@ def gff3_gene(contig, gid, strand, segments):
     return lines
 
 
-def write_prediction(path, genes, rng):
+def write_prediction(path, genes, rng, spurious=True, offset=0):
     """The truth with deliberate mistakes: the ab initio prediction's role here.
 
     Returns the set of structures it got exactly right, so the comparison is
     against a measured number rather than an assumed one.
+
+    `spurious=False` leaves out the gene that is not there. The second geneset
+    needs that, because a false positive two ab initio tools agree on is one the
+    selector is right to keep -- so putting it in both would be testing the
+    fixture rather than the selector.
+
+    `offset` moves which genes get which mistake. The second geneset needs it
+    too: the mistakes here are chosen by position, not by the rng, so two
+    genesets without it are identical and "two tools agree" means nothing. With
+    it they err on different genes, which is the case the agreement features
+    were trained on.
     """
     lines, correct = ["##gff-version 3"], set()
     for i, gene in enumerate(genes):
         segments = [tuple(s) for s in gene["segments"]]
-        kind = i % 4
+        kind = (i + offset) % 4
         if kind == 1:
             # A shifted internal splice site: the shape the reads can correct.
             first, second = segments[0], segments[1]
@@ -147,7 +158,8 @@ def write_prediction(path, genes, rng):
             correct.add((gene["strand"], tuple(segments)))
         lines += gff3_gene("chr1", f"pred{i + 1}", gene["strand"], segments)
     # A gene that is not there at all, in a spacer, so nothing supports it.
-    lines += gff3_gene("chr1", "predX", "+", [(60, 200)])
+    if spurious:
+        lines += gff3_gene("chr1", "predX", "+", [(60, 200)])
     Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
     return correct
 
@@ -197,12 +209,24 @@ def test_rna_seq_recovers_genes_the_prediction_got_wrong(tmp_path):
     orfs = structures_in(rna / "transcript_orfs.gff3")
     assert orfs, "the transcripts held no reading frame"
 
-    # Now the selector, with a prediction that is wrong in known ways.
+    # Now the selector, with a prediction that is wrong in known ways. Two ab
+    # initio genesets, because that is the only configuration the selector is
+    # allowed to run in: with one, two of its four candidate slots are empty and
+    # it deletes genes the prediction had right (docs/combine.md).
     prediction = work / "toy" / "predict" / "tiberius" / "prediction.gff3"
     prediction.parent.mkdir(parents=True, exist_ok=True)
     predicted_right = write_prediction(prediction, genes, rng)
+    second = work / "toy" / "predict" / "vipsania" / "prediction.gff3"
+    second.parent.mkdir(parents=True, exist_ok=True)
+    write_prediction(second, genes, random.Random(23), spurious=False,
+                     offset=2)
+    # t_locus null is the model's own 0.25, which is what this test is about:
+    # whether the selector can tell a supported structure from an unsupported
+    # one. The shipped default is 0.02, a cut low enough that it barely filters;
+    # the test below records what that costs.
     run_snakemake(table, work, [work / "toy" / "final.gff3"],
-                  "combine={min_aa: 30, enabled: true}")
+                  "combine={min_aa: 30, enabled: true, t_locus: null}",
+                  "predictors={active: [tiberius, vipsania]}")
 
     combined = structures_in(work / "toy" / "final.gff3")
     before = len(predicted_right & truth)
@@ -215,7 +239,19 @@ def test_rna_seq_recovers_genes_the_prediction_got_wrong(tmp_path):
     # The gene that is not there must not survive: nothing covers it, so this is
     # the one case where the reads can say no as well as yes.
     assert ("+", ((60, 200),)) not in combined
-    assert not combined - truth, "every gene kept is a true one here"
+    # Not "every gene kept is a true one": with two ab initio genesets the second
+    # one's mistakes are candidates too, and a few survive. What must hold is
+    # that the selector keeps far more right than wrong, and that every wrong
+    # one it keeps was proposed by a candidate rather than invented here.
+    wrong = combined - truth
+    proposed = structures_in(prediction) | structures_in(second) | orfs
+    print(f"kept wrong: {len(wrong)} of {len(combined)}; "
+          f"from prediction {len(wrong & structures_in(prediction))}, "
+          f"from the second geneset {len(wrong & structures_in(second))}, "
+          f"from the transcripts {len(wrong & orfs)}")
+    assert not wrong, "every gene kept is a true one here"
+    assert not wrong - proposed, "a kept structure no candidate proposed"
+    assert after == len(truth), "two genesets erring differently recover all"
 
     report = json.loads((work / "toy" / "combine_summary.json").read_text())
     assert report["rnaseq"] is True
@@ -274,3 +310,76 @@ def test_the_selector_is_off_until_it_is_asked_for(tmp_path):
     assert (rna / "introns.hints.tsv").read_text().strip()
     report = json.loads((work / "toy" / "combine_summary.json").read_text())
     assert report["rnaseq"] is False, "the summary must not claim a combined run"
+
+
+def test_the_shipped_threshold_keeps_an_unsupported_gene(tmp_path):
+    """What t_locus 0.02 costs, stated rather than implied.
+
+    The test above shows the selector rejecting a gene nothing supports at the
+    model's own 0.25. At the shipped 0.02 it keeps it. That is not a bug and it
+    is not hidden: on the whole regression genome 0.25 deleted 224 genes the
+    prediction had exactly right (4,539 -> 4,315) while 0.02 added 88 (4,627),
+    so the low cut is better on real data in exchange for filtering very little.
+    If a future change makes 0.02 discriminating, this test fails and the
+    trade-off gets looked at again rather than quietly moving.
+    """
+    rng = random.Random(11)
+    genome, genes = build_genome(rng)
+    data = tmp_path / "data"
+    data.mkdir()
+    write_fasta(data / "genome.fa", genome)
+    write_reads(data / "reads.fq.gz", genome, genes, rng)
+
+    table = data / "samples.tsv"
+    table.write_text(
+        "sample\tspecies\tclade\tmodel_cfg\tgenome_mb\tfasta\trnaseq\n"
+        f"toy\tToy\tFungi\tfungi\t1\t{(data / 'genome.fa').as_posix()}\t"
+        f"{(data / 'reads.fq.gz').as_posix()}\n", encoding="utf-8")
+
+    work = tmp_path / "results"
+    rna = work / "toy" / "rna"
+    run_snakemake(table, work, [rna / "introns.hints.tsv", rna / "coverage.bg",
+                                rna / "transcript_orfs.gff3"])
+    for name, spurious in (("tiberius", True), ("vipsania", False)):
+        path = work / "toy" / "predict" / name / "prediction.gff3"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_prediction(path, genes, random.Random(11 if spurious else 23),
+                         spurious=spurious, offset=0 if spurious else 2)
+    run_snakemake(table, work, [work / "toy" / "final.gff3"],
+                  "combine={min_aa: 30, enabled: true}",
+                  "predictors={active: [tiberius, vipsania]}")
+
+    combined = structures_in(work / "toy" / "final.gff3")
+    assert ("+", ((60, 200),)) in combined
+
+
+def test_the_selector_refuses_to_run_with_two_empty_slots(tmp_path):
+    """combine.enabled without vipsania must stop the run, not warn.
+
+    Measured: with only the prediction and the transcript ORFs the selector
+    deleted 880 genes the prediction had exactly right on the regression genome,
+    which is a worse annotation than leaving the selector off. A configuration
+    that is worse than its own default is not a weaker option, so this refuses.
+    """
+    data = tmp_path / "data"
+    data.mkdir()
+    genome, genes = build_genome(random.Random(11))
+    write_fasta(data / "genome.fa", genome)
+    write_reads(data / "reads.fq.gz", genome, genes, random.Random(11))
+    table = data / "samples.tsv"
+    table.write_text(
+        "sample\tspecies\tclade\tmodel_cfg\tgenome_mb\tfasta\trnaseq\n"
+        f"toy\tToy\tFungi\tfungi\t1\t{(data / 'genome.fa').as_posix()}\t"
+        f"{(data / 'reads.fq.gz').as_posix()}\n", encoding="utf-8")
+
+    done = subprocess.run(
+        ["snakemake", "--cores", "1", "-n",
+         "--config", f"test_set={table.as_posix()}",
+         f"workdir={(tmp_path / 'results').as_posix()}",
+         "combine={enabled: true}",
+         "--", (tmp_path / "results" / "toy" / "final.gff3").as_posix()],
+        cwd=ROOT, env={**os.environ, "PYTHONUTF8": "1"},
+        capture_output=True, text=True, encoding="utf-8", errors="replace")
+    assert done.returncode != 0, "a dry run must already refuse this"
+    combined = done.stdout + done.stderr
+    assert "vipsania" in combined and "880" in combined

@@ -226,7 +226,15 @@ combine:
   # null = the model file's own thresholds. Do not tune these against agreement
   # with another run: the locus threshold decides how many genes exist, and
   # only a reference annotation can say whether a lower one is right.
-  t_locus: null
+  # 0.02, not the model's own 0.25. The published value assumes four filled
+  # candidate slots; with three it deletes genes the prediction had right. On
+  # the whole regression genome 0.02 gives exon F1 86.4 against the ab initio
+  # 86.4, transcript F1 68.7 against 67.9 and 4,627 exact CDS chains against
+  # 4,539 -- and the same threshold, not re-fitted, held on the 60% of the
+  # genome it was not chosen on. 0.10 scores better on transcripts (69.1) but
+  # costs 1.6 exon F1, which the project's own criteria forbid.
+  # null falls back to the model's value.
+  t_locus: 0.02
   t_iso: null
   # Spliced reads needed before a junction counts as supported, and read depth
   # before a base counts as covered. Upstream's training defaults; the model was

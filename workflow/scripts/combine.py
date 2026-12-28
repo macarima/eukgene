@@ -186,6 +186,19 @@ def check_inputs(predictions, predictors):
             f"different tool's opinion. See docs/roadmap.md.")
 
 
+def _threshold(value, fallback):
+    """A threshold from config, falling back to the classifier's own.
+
+    `--config combine={t_locus: null}` arrives as the STRING "null", which is
+    truthy, so a plain `value or fallback` passed it to float() and the run died
+    after the alignment rather than at parse time. Anyone overriding a threshold
+    from the command line hits that.
+    """
+    if value is None or str(value).strip().lower() in ("", "null", "none", "~"):
+        return float(fallback)
+    return float(value)
+
+
 def protein_evidence(inputs, params):
     """(hints, diamond tables) for `describe_protein`, or (None, None).
 
@@ -296,8 +309,8 @@ def main(snakemake):
         prot = options.get("rescue_protein") or {}
         dmd = options.get("rescue_diamond") or {}
         core.select(structures, probabilities,
-                    t_locus=float(options["t_locus"] or clf["t_locus"]),
-                    t_iso=float(options["t_iso"] or clf["t_iso"]),
+                    t_locus=_threshold(options.get("t_locus"), clf["t_locus"]),
+                    t_iso=_threshold(options.get("t_iso"), clf["t_iso"]),
                     rescue=None if introns is None else
                     (int(introns), float(rescue["cov"]), float(rescue["p"])),
                     protein_rescue=None if not (hints and prot.get("cov")) else

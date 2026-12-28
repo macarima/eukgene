@@ -197,22 +197,59 @@ reference mRNAs), with Vipsania 1.1.0 annotating that region on CPU:
 A third slot brings most of the loss back, and at `t_locus` 0.02 the combination
 passes Tiberius alone on exon F1, transcript F1 and exact structures at once.
 
-Two honest limits on that row. The threshold was chosen against the same
-genome's annotation, so it is fitted, not validated; and a cut that low means the
-selector is filtering very little, so most of the gain is Vipsania's extra
-correct genes rather than the selection. That is why `combine.enabled` defaults
-to false and `t_locus` keeps the model's own value: the switch states the
-measurement instead of hiding it.
+### Held out, and then whole
+
+0.02 was chosen against that 40%, so it was fitted rather than validated. Fixing
+it there and scoring the other 60% -- 11.3 Mb, 4,207 reference mRNAs, sequence
+the threshold was not chosen on -- replicates it:
+
+| candidates | exon F1 | transcript F1 | exact |
+|---|---|---|---|
+| Tiberius alone | 86.5 | 68.0 | 2,722 |
+| Vipsania alone | 85.8 | 65.3 | 2,629 |
+| three slots, t_locus 0.25 | 80.4 | 67.8 | 2,573 |
+| three slots, t_locus 0.02 | **86.5** | **68.7** | **2,775** |
+
+And over the whole genome, with Vipsania annotating all 38 contigs:
+
+| candidates | exon F1 | transcript F1 | exact |
+|---|---|---|---|
+| Tiberius alone | 86.4 | 67.9 | 4,539 |
+| Vipsania alone | 85.7 | 65.1 | 4,374 |
+| three slots, t_locus 0.25 | 80.7 | 68.0 | 4,315 |
+| three slots, t_locus 0.10 | 84.8 | **69.1** | 4,557 |
+| three slots, t_locus 0.05 | 86.0 | 68.8 | 4,614 |
+| three slots, t_locus 0.02 | **86.4** | 68.7 | **4,627** |
+
+So 0.02 is the shipped default: exon F1 level with the ab initio prediction,
+transcript F1 up 0.8, and 88 more exact CDS chains. 0.10 scores higher on
+transcripts but costs 1.6 exon F1, which this project's own criteria forbid.
+
+What the low cut means is that the selector is filtering very little, so most of
+the gain is Vipsania's extra correct genes rather than the selection. A toy test
+makes that concrete: at the model's 0.25 the selector rejects a gene nothing
+supports, and at 0.02 it keeps it.
+
+### Why it is still a switch
+
+`combine.enabled` defaults to false because Vipsania does, and the two are
+coupled. With `combine.enabled` true and `vipsania` absent from
+`predictors.active`, the workflow refuses at load time rather than warning: that
+configuration is not a weaker option, it is the 880-gene deletion above, which is
+worse than leaving the selector off.
+
+Still unconfirmed: all of this is one species. A second genome has to agree
+before the pair is turned on by default.
 
 ## What is still to measure
 
-* **A second species at `t_locus` 0.02.** The threshold is fitted to one genome.
-  Until another agrees, the combination stays behind `combine.enabled`.
+* **A second species.** The threshold replicates on held-out sequence of the
+  regression genome, which is not the same as replicating on another organism.
 * **The fourth slot.** Upstream's `drusilla` is a second ORF caller over the same
-  StringTie assembly. Whether a second caller in that slot closes the remaining
-  exon-recall gap is untested.
-* Vipsania's runtime on real hardware. 7.5 Mb took 41 minutes and 4.75 GiB on
-  four CPU cores here, which extrapolates to about 1h40m for the whole genome;
-  the desktop figure is not measured.
+  StringTie assembly. Whether a second caller in that slot lets the threshold
+  rise back towards 0.25 -- so that the selector filters as well as adds -- is
+  untested.
+* Vipsania's runtime on real hardware. The whole genome took 1h52m across two
+  runs on four CPU cores at 4.75 GiB; the desktop figure is not measured.
 * Trimming on versus off, and `splice:sr` against HISAT2 (docs/rnaseq.md). Both
   were deferred to this stage and both are still open.
