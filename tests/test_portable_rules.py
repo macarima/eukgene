@@ -136,7 +136,7 @@ def test_evidence_rules_end_to_end(tmp_path):
     )
     rna = work / "short" / "rna"
     snakemake(table, work, [rna / "aligned.bam"], "rna={read_type: short}")
-    report = json.loads((rna / "fastp.json").read_text(encoding="utf-8"))
+    report = json.loads((rna / "fastp.pair1.json").read_text(encoding="utf-8"))
     assert report["adapter_cutting"]["adapter_trimmed_reads"] > 10000
     count = subprocess.run(["samtools", "view", "-c", "-f", "2", str(rna / "aligned.bam")],
                            capture_output=True, text=True, check=True)
