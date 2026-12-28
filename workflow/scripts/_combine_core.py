@@ -610,6 +610,52 @@ def codon_positions(structure):
     return (low, high - 2) if structure["strand"] == "+" else (high - 2, low)
 
 
+# How a protein database writes the species into its subject ids. The features
+# `dmd_n_taxa` and `hits_per_taxon` are "how many different organisms have this
+# protein", so reading the wrong part of the id does not make them noisy, it
+# makes them a different quantity.
+#
+#   OrthoDB      9606_0:001234        taxid before the first _
+#   UniProt      sp|Q6GZX4|001R_FRG3G species code after the last _
+#   UniProt bare 001R_FRG3G           the same, without the sp|...| wrapper
+#   RefSeq       XP_123456.1          no organism in the id at all
+#
+# RefSeq is the case that has to answer None rather than guess: splitting on _
+# gives "XP" for every protein in the database, so every hit looks like the same
+# organism and `dmd_n_taxa` reads 1 however many species were searched.
+_UNIPROT_WRAPPED = re.compile(r"^(?:sp|tr)\|[^|]+\|(\S+)$")
+_UNIPROT_ENTRY = re.compile(r"^[A-Za-z0-9]{1,12}_([A-Z0-9]{3,10})$")
+_ORTHODB = re.compile(r"^(\d+)_")
+_REFSEQ = re.compile(r"^[A-Z]{2}_\d")
+
+
+def taxon_of(subject_id):
+    """The organism a subject id names, or None when the id does not carry one.
+
+    None is not an error and must not be turned into a count: it means the
+    taxon features cannot be computed for this database, and they are then left
+    missing rather than filled with a number that is wrong.
+    """
+    sid = (subject_id or "").strip()
+    if not sid:
+        return None
+    wrapped = _UNIPROT_WRAPPED.match(sid)
+    if wrapped:
+        sid = wrapped.group(1)
+    # Order matters. A RefSeq accession (WP_0001) also matches the UniProt
+    # entry-name shape, and an OrthoDB id with a letter in the protein part
+    # (9606_ABCDE) matches it too, so the unambiguous patterns go first.
+    if _REFSEQ.match(sid):
+        return None
+    orthodb = _ORTHODB.match(sid)
+    if orthodb:
+        return orthodb.group(1)
+    entry = _UNIPROT_ENTRY.match(sid)
+    if entry:
+        return entry.group(1)
+    return None
+
+
 def detect_diamond_format(path):
     """'std' or 'full' from the column count, as upstream does."""
     with open(path, encoding="utf-8") as handle:
@@ -637,7 +683,8 @@ def read_diamond(path, fmt=None):
     """DIAMOND outfmt 6, any column order. Hits of a query stay in DIAMOND's
     order, best first.
 
-    Returns {query id: {best, top, n_hits, n_taxa}}. The taxon is the part of
+    Returns {query id: {best, top, n_hits, n_taxa}}. n_taxa is "" when the
+    database's ids carry no organism; see taxon_of. The taxon is the part of
     the subject id before the first underscore, which is how the released
     models were trained: on OrthoDB partitions, whose ids are
     `<taxon>_<protein>`. A database whose ids carry no taxon leaves every hit
@@ -649,7 +696,11 @@ def read_diamond(path, fmt=None):
 
     def flush():
         if current is not None and top:
-            out[current] = {"best": top[0], "top": top, "n_hits": n_hits, "n_taxa": len(taxa)}
+            # taxa is None when the ids carry no organism: the count is then
+            # left missing ("") rather than filled with a wrong number, so the
+            # classifier treats it as evidence it does not have.
+            out[current] = {"best": top[0], "top": top, "n_hits": n_hits,
+                            "n_taxa": "" if taxa is None else len(taxa)}
 
     with open(path, encoding="utf-8") as handle:
         for line in handle:
@@ -661,7 +712,11 @@ def read_diamond(path, fmt=None):
                 flush()
                 current, top, n_hits, taxa = row["qseqid"], [], 0, set()
             n_hits += 1
-            taxa.add(row["sseqid"].split("_")[0])
+            taxon = taxon_of(row["sseqid"])
+            if taxon is None:
+                taxa = None            # this database carries no taxon in its ids
+            elif taxa is not None:
+                taxa.add(taxon)
             if len(top) < DMD_TOP:
                 top.append(row)
         flush()
