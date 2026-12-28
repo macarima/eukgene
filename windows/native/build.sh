@@ -217,7 +217,7 @@ build_diamond() {
     -DSQLite3_INCLUDE_DIR="$S/sqlite3" \
     -DCMAKE_FIND_ROOT_PATH=/usr/$P -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY \
     -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY \
-    -DCMAKE_EXE_LINKER_FLAGS="$LD" \
+    -DCMAKE_EXE_LINKER_FLAGS="$LD $O/utf8.o" \
     -DCMAKE_CXX_STANDARD_LIBRARIES="-lsynchronization" > /dev/null
   make -s $J -C "$O/diamond" > /dev/null
   cp "$O/diamond/diamond.exe" "$B/diamond.exe"
@@ -225,5 +225,9 @@ build_diamond() {
 
 for t in ${*:-minimap2 miniprot samtools stringtie gffcompare gffread red fastp diamond}; do
   echo "== $t"; (build_"$t")
+done
+# Without the manifest a tool cannot open a path with Korean letters.
+for exe in "$B"/*.exe; do
+  grep -qa activeCodePage "$exe" || { echo "$exe lacks utf8.manifest" >&2; exit 1; }
 done
 ls -l "$B"
