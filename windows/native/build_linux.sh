@@ -9,7 +9,7 @@ set -euo pipefail
 H=$(cd "$(dirname "$0")" && pwd); S=$H/build/src; L=$H/build/linux
 rm -rf "$L"; mkdir -p "$L/bin"; cd "$L"
 # Pristine upstream sources: none of the Windows changes are in the reference.
-for d in minimap2 miniprot htslib samtools stringtie gffcompare gffread gclib Red fastp isa-l libdeflate highway; do
+for d in minimap2 miniprot htslib samtools stringtie gffcompare gffread gclib Red fastp isa-l libdeflate highway diamond; do
   git clone -q "$S/$d" "$d" 2>/dev/null
 done
 git -C "$S/htslib/htscodecs" archive --prefix=htscodecs/ HEAD | tar x -C htslib
@@ -37,5 +37,9 @@ mkdir -p fastp-deps/isa-l; cp isa-l/include/*.h fastp-deps/isa-l/
 cp isa-l/bin/isa-l.a fastp-deps/libisal.a
 cp libdeflate-build/libdeflate.a highway-build/libhwy.a fastp-deps/
 make -s $J -C fastp INCLUDE_DIRS="$L/fastp-deps $L/libdeflate $L/highway" LIBRARY_DIRS="$L/fastp-deps"
+# Pristine upstream, built against the system SQLite: the reference must not
+# carry the Windows patch.
+cmake_lib diamond
+cp diamond-build/diamond bin/
 for t in fastp minimap2 miniprot samtools stringtie gffcompare gffread; do cp "$t/$t" bin/; done
 cp Red/bin/Red bin/

@@ -28,7 +28,15 @@ declare -A REPO=(
   [libdeflate]="ebiggers/libdeflate d168ceba9e89e6db03f463dfb0b05e1cf5dd2cf3"
   [highway]="google/highway 2607d3b5b0113992fe84d3848859eae13b3b52c1"
   [Red]="BioinformaticsToolsmith/Red 8fce7b1b7ac724ad92d723318008e06f984f20d7"
+  [diamond]="bbuchfink/diamond 59dab9c4b2393f7657d0480f36d8f205f5d8cfac"   # v2.2.9
 )
+
+# DIAMOND needs SQLite, which is not on GitHub. The Ubuntu archive carries the
+# canonical tree, pinned by digest; its own bundled jimsh builds the
+# amalgamation, so no tcl is needed.
+SQLITE_URL=http://archive.ubuntu.com/ubuntu/pool/main/s/sqlite3/sqlite3_3.55.0.orig.tar.xz
+SQLITE_SHA=6d39ea6d031ff37fbc48a1bd3e589f046b745700db0b806b4cf04f2231179f00
+
 
 fetch() {
   local repo sha; read -r repo sha <<< "${REPO[$1]}"
@@ -168,7 +176,46 @@ build_fastp() {
     "$(find "$O/libdeflate" -name 'libdeflate*.a')" "$(find "$O/highway" -name libhwy.a)" $LD -lpthread
 }
 
-for t in ${*:-minimap2 miniprot samtools stringtie gffcompare gffread red fastp}; do
+fetch_sqlite() {
+  local t="$S/sqlite3.tar.xz"
+  if [ ! -d "$S/sqlite3" ]; then
+    curl -fsSL "$SQLITE_URL" -o "$t"
+    echo "$SQLITE_SHA  $t" | sha256sum -c -
+    mkdir -p "$S/sqlite3"; tar xJf "$t" -C "$S/sqlite3" --strip-components=1
+  fi
+  if [ ! -f "$O/sqlite3/libsqlite3.a" ]; then
+    # Configured for the build host only to reach `make sqlite3.c`; the
+    # amalgamation it writes is plain C and is then cross-compiled below.
+    (cd "$S/sqlite3" && ./configure --disable-tcl > /dev/null && make sqlite3.c > /dev/null)
+    mkdir -p "$O/sqlite3"
+    $CC -O2 -w $DEF -c "$S/sqlite3/sqlite3.c" -o "$O/sqlite3/sqlite3.o" \
+      -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_THREADSAFE=1
+    $P-ar rcs "$O/sqlite3/libsqlite3.a" "$O/sqlite3/sqlite3.o"
+  fi
+}
+
+build_diamond() {
+  fetch_sqlite; fetch diamond; cd "$S/diamond"
+  # Upstream builds for Windows with MSVC, so its Windows branches are reached
+  # through _MSC_VER rather than _WIN32 and mingw falls into the POSIX side of
+  # each one. The patch widens those guards to the second Windows compiler and
+  # takes the pointer out of a `long` cast, which is 32 bits here. It touches
+  # no search or alignment code. GPL-3: this patch and the pinned source above
+  # ship beside the installer.
+  git checkout -q .; git apply "$H/shim/diamond.patch"
+  cmake -S "$S/diamond" -B "$O/diamond" -Wno-dev -DCMAKE_SYSTEM_NAME=Windows \
+    -DCMAKE_SYSTEM_PROCESSOR=x86_64 -DCMAKE_C_COMPILER=$CC -DCMAKE_CXX_COMPILER=$CXX \
+    -DCMAKE_BUILD_TYPE=Release -DSQLite3_LIBRARY="$O/sqlite3/libsqlite3.a" \
+    -DSQLite3_INCLUDE_DIR="$S/sqlite3" \
+    -DCMAKE_FIND_ROOT_PATH=/usr/$P -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY \
+    -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY \
+    -DCMAKE_EXE_LINKER_FLAGS="$LD" \
+    -DCMAKE_CXX_STANDARD_LIBRARIES="-lsynchronization" > /dev/null
+  make -s $J -C "$O/diamond" > /dev/null
+  cp "$O/diamond/diamond.exe" "$B/diamond.exe"
+}
+
+for t in ${*:-minimap2 miniprot samtools stringtie gffcompare gffread red fastp diamond}; do
   echo "== $t"; (build_"$t")
 done
 ls -l "$B"
