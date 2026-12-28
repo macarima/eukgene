@@ -77,8 +77,9 @@ fn vipsania_group(model: &str) -> &'static str {
 
 /// Writes samples.tsv and config.yaml. JSON is valid YAML and needs no quoting rules.
 pub fn write_config(s: &Settings, genome: &Path, bases: u64) -> std::io::Result<()> {
-    // Windows does not allow "|" in a path.
-    let list = |files: &[PathBuf]| files.iter().map(|p| posix(p)).collect::<Vec<_>>().join("|");
+    // Windows does not allow "|" in a path. One after every file, the last too:
+    // the workflow splits a cell without any "|" at its commas.
+    let list = |files: &[PathBuf]| files.iter().map(|p| posix(p) + "|").collect::<String>();
     std::fs::write(
         s.dir().join("samples.tsv"),
         format!(
@@ -188,11 +189,11 @@ mod tests {
         let mut s = settings(d.path());
         s.reads = vec!["/x/a, b_1.fq".into(), "/x/a, b_2.fq".into()];
         s.paired = true;
-        s.proteins = vec!["/x/up.fa.gz".into()];
+        s.proteins = vec!["/x/a, b/up.fa.gz".into()];
         std::fs::create_dir(s.dir()).unwrap();
         write_config(&s, Path::new("/x/g.fa"), 1_500_000).unwrap();
         let tsv = std::fs::read_to_string(s.dir().join("samples.tsv")).unwrap();
-        assert!(tsv.ends_with("fungi\t1.500\t/x/g.fa\t/x/a, b_1.fq|/x/a, b_2.fq\t/x/up.fa.gz\n"), "{tsv}");
+        assert!(tsv.ends_with("fungi\t1.500\t/x/g.fa\t/x/a, b_1.fq|/x/a, b_2.fq|\t/x/a, b/up.fa.gz|\n"), "{tsv}");
         let c: serde_json::Value = serde_json::from_slice(&std::fs::read(s.dir().join("config.yaml")).unwrap()).unwrap();
         assert_eq!(c["rna"]["paired"], true);
         assert_eq!(c["combine"]["protein_evidence"], "diamond");
