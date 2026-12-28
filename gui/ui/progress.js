@@ -1,0 +1,43 @@
+// What a run is doing, read from Snakemake's own output.
+const STEP_OF = {
+  import_genome: "import", split_genome: "predict", predict_chunk: "predict", predict_gather: "predict",
+  rna_trim_pe: "trim", rna_trim_se: "trim", rna_align: "align", rna_assemble: "assemble",
+  combine: "combine", extract_proteins: "export", export_results: "export",
+};
+// The rule that ends each step.
+const LAST = { import_genome: "import", rna_align: "align", rna_assemble: "assemble", predict_gather: "predict", combine: "combine", export_results: "export" };
+
+export class Progress {
+  constructor(reads, longReads) {
+    this.steps = ["import", ...(reads ? [...(longReads ? [] : ["trim"]), "align", "assemble"] : []), "predict", "combine", "export"];
+    this.state = Object.fromEntries(this.steps.map((s) => [s, "wait"]));
+    this.predicting = 0;
+  }
+  line(text) {
+    const start = text.match(/^(?:local)?(?:rule|checkpoint) (\w+):$/);
+    if (start) {
+      const step = STEP_OF[start[1]];
+      if (start[1] === "predict_chunk") this.predicting++;
+      // A rule that starts means that Snakemake found its inputs done.
+      if (step === "align") this.finish("trim");
+      if (step === "assemble") this.finish("align");
+      if (step === "combine") ["import", "trim", "align", "assemble", "predict"].forEach((s) => this.finish(s));
+      if (step in this.state && this.state[step] !== "ok") this.state[step] = "run";
+    }
+    const end = text.match(/^Finished jobid: \d+ \(Rule: (\w+)\)/);
+    if (end) {
+      if (end[1] === "predict_chunk") this.predicting--;
+      if (LAST[end[1]]) this.finish(LAST[end[1]]);
+    }
+    return Boolean(start || end);
+  }
+  finish(step) { if (step in this.state) this.state[step] = "ok"; }
+  /** 0 to 1. `parts` is [with a file, all]; a part being written is not done yet. */
+  fraction(parts) {
+    const weight = (s) => (s === "predict" ? 12 : s === "align" ? 4 : 1);
+    const total = this.steps.reduce((n, s) => n + weight(s), 0);
+    const done = this.steps.reduce((n, s) => n + weight(s) * (this.state[s] === "ok" ? 1 : s === "predict" && parts ? this.partsDone(parts) / parts[1] : 0), 0);
+    return done / total;
+  }
+  partsDone(parts) { return Math.min(parts[0], parts[1] - this.predicting); }
+}

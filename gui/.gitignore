@@ -1,0 +1,7 @@
+node_modules/
+ui/vendor/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/bundle/
+test/node_modules/
+test/out/

@@ -1,0 +1,24 @@
+[package]
+name = "eukgene-studio"
+version = "0.1.0"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+tauri = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sysinfo = { version = "0.36", default-features = false, features = ["system"] }
+flate2 = "1"
+
+[target.'cfg(windows)'.dependencies]
+win32job = "2"
+windows-sys = { version = "0.59", features = ["Win32_System_Power"] }
+
+[dev-dependencies]
+tempfile = "3"

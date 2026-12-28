@@ -1,0 +1,31 @@
+import test from "node:test";
+import assert from "node:assert";
+import { Progress } from "./progress.js";
+import { TEXT } from "./text.js";
+
+test("follows Snakemake's output", () => {
+  const p = new Progress(false, false);
+  p.line("localrule import_genome:");
+  assert.equal(p.state.import, "run");
+  p.line("Finished jobid: 4 (Rule: import_genome)");
+  p.line("checkpoint split_genome:");
+  p.line("rule predict_chunk:");
+  assert.deepEqual(p.state, { import: "ok", predict: "run", combine: "wait", export: "wait" });
+  assert.equal(p.partsDone([4, 4]), 3);
+  p.line("Finished jobid: 5 (Rule: predict_chunk)");
+  p.line("Finished jobid: 6 (Rule: predict_gather)");
+  p.line("rule combine:");
+  p.line("Finished jobid: 1 (Rule: combine)");
+  p.line("Finished jobid: 0 (Rule: export_results)");
+  assert.equal(p.fraction([4, 4]), 1);
+});
+
+test("a continued run shows what was already done", () => {
+  const p = new Progress(true, false);
+  p.line("rule combine:");
+  assert.deepEqual(Object.values(p.state), ["ok", "ok", "ok", "ok", "ok", "run", "wait"]);
+});
+
+test("every language has the same texts", () => {
+  assert.deepEqual(Object.keys(TEXT.ko), Object.keys(TEXT.en));
+});

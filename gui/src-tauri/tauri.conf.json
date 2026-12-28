@@ -1,0 +1,23 @@
+{
+  "productName": "Eukgene Studio",
+  "version": "0.1.0",
+  "identifier": "io.github.macarima.eukgene",
+  "build": { "frontendDist": "../ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{ "label": "main", "create": false, "title": "Eukgene Studio", "width": 1100, "height": 800, "minWidth": 720, "minHeight": 560 }],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost result: http://result.localhost data: blob:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"],
+    "resources": { "bundle/": "./" },
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper" },
+      "nsis": { "installMode": "currentUser", "languages": ["English", "Korean"], "displayLanguageSelector": false, "installerHooks": "installer.nsh" }
+    }
+  }
+}

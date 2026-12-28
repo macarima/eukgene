@@ -1,0 +1,68 @@
+# Builds the Windows installer, then uses it like a person would: installs it,
+# lets the app install its engine, and annotates a yeast chromosome in the window.
+name: Windows app
+on:
+  push:
+    paths: ["gui/**", "windows/**", "workflow/**", "config/**", "resources/**", ".github/workflows/windows-gui.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: {group: "${{ github.workflow }}-${{ github.ref }}", cancel-in-progress: true}
+jobs:
+  tools:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with: {path: windows/native/build/bin, key: "tools-${{ hashFiles('windows/native/**') }}"}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq g++-mingw-w64-x86-64-posix libz-mingw-w64-dev autoconf cmake nasm
+          windows/native/build.sh
+      - uses: actions/upload-artifact@v4
+        with: {name: tools, path: windows/native/build/bin, retention-days: 3}
+  installer:
+    needs: tools
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: tools, path: tools}
+      - uses: Swatinem/rust-cache@v2
+        with: {workspaces: gui/src-tauri}
+      - run: python gui/prepare_bundle.py tools
+      - run: npm ci
+        working-directory: gui
+      - run: npm test
+        working-directory: gui
+      - run: npm run build
+        working-directory: gui
+      - run: cargo test --release
+        working-directory: gui/src-tauri
+      - uses: actions/upload-artifact@v4
+        with: {name: installer, path: gui/src-tauri/target/release/bundle/nsis/*.exe}
+  use:
+    needs: installer
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: installer, path: installer}
+      - run: npm install --no-save playwright-core
+        working-directory: gui/test
+      - name: Install
+        run: Start-Process -Wait (Get-Item installer\*.exe).FullName /S
+      - run: node gui/test/use.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: pictures, path: gui/test/out, retention-days: 7}
+      - name: Uninstall
+        run: |
+          $dir = "$env:LOCALAPPDATA\Eukgene Studio"
+          Start-Process -Wait "$dir\uninstall.exe" /S
+          Start-Sleep 5
+          if (Test-Path "$dir\eukgene-studio.exe") { throw "still installed" }
