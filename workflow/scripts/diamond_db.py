@@ -71,6 +71,9 @@ def main(snakemake):
     run(["diamond", "makedb", "--in", merged.as_posix(), "-d",
          Path(snakemake.output.db).as_posix(), "-p", snakemake.threads, "--quiet"],
         log=snakemake.log[0])
+    # The sanitised copy is as large as the protein input and is of no use once
+    # the database holds it.
+    merged.unlink(missing_ok=True)
 
 
 if "snakemake" in globals():

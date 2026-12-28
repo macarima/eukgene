@@ -107,14 +107,22 @@ predictors:
 # accelerator that is detected and used when present, never a requirement.
 #
 # See docs/hardware.md.
-# RNA-seq handling. read_type must agree with the aligner: rna_align uses
-# `minimap2 -ax splice`, minimap2's LONG-read spliced preset, and StringTie's -L
-# is its long-read mode. Set both together or neither works, and the failure is
-# a quietly worse assembly rather than an error. Short-read accuracy through
-# minimap2 has not been measured here; HISAT2 was dropped for installability,
-# not after a comparison. See docs/rnaseq.md.
+# RNA-seq handling. read_type must agree with the aligner, because it picks the
+# minimap2 preset (`splice` long, `splice:sr` short) AND StringTie's -L
+# together. Getting it wrong does not raise anything: the long-read preset on
+# 100 bp Illumina reads mapped 0.00% of 68 million reads when it was measured
+# here, which reaches the combiner as a run with no RNA evidence.
+#
+# So `auto` is the default and it measures: the median length over the first
+# 1000 reads, short at or below 300 bp. Nothing sequences cDNA at 300 bp -- an
+# Illumina run stops there and a Nanopore or PacBio read is thousands -- so the
+# two are far enough apart to separate without a judgement call. It is still a
+# guess, and it says so in the log.
+#
+# Short-read accuracy through minimap2 has not been measured here; HISAT2 was
+# dropped for installability, not after a comparison. See docs/rnaseq.md.
 rna:
-  read_type: long          # long | short
+  read_type: auto          # auto | long | short
   # Adapter and quality trimming with fastp. auto = on for short reads, off for
   # long: fastp is a short-read tool and its length/quality logic would harm
   # long-read cDNA. There was NO trimming step at all before this, so adapter

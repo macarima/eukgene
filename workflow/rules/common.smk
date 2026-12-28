@@ -800,12 +800,85 @@ PEAK_RULES = ["rna_align", "predict_chunk"]
 RNA_PRESETS = {"long": "splice", "short": "splice:sr"}
 
 
+# Nothing sequences cDNA at 300 bp: Illumina runs stop at 300 and a Nanopore or
+# PacBio cDNA read is thousands. So the gap between the two is wide enough that
+# a median read length separates them without a judgement call.
+SHORT_READ_MAX_BP = 300
+READ_SAMPLE_RECORDS = 1000
+
+
+def _measure_read_length(path, records=READ_SAMPLE_RECORDS):
+    """Median length over the first `records` reads, or None if unreadable.
+
+    Only the head of the file is read, so a gzipped run costs a few kilobytes.
+    """
+    import gzip
+    import statistics
+    opener = gzip.open if str(path).endswith(".gz") else open
+    lengths = []
+    try:
+        with opener(path, "rt", errors="replace") as handle:
+            for i, line in enumerate(handle):
+                if i % 4 == 1:
+                    lengths.append(len(line.rstrip("\n")))
+                    if len(lengths) >= records:
+                        break
+    except OSError:
+        return None
+    return statistics.median(lengths) if lengths else None
+
+
+def _detect_read_type():
+    """long | short from the reads themselves, announced in the log.
+
+    This is a guess, so it says it made one. It exists because the wrong value
+    here does not fail: `minimap2 -ax splice` is the LONG-read preset, and on
+    100 bp Illumina reads it maps nothing at all -- measured here, 68 million
+    reads and 0.00% mapped, which reaches the combiner as a run with no RNA
+    evidence rather than as an error.
+    """
+    for sample in SAMPLES:
+        reads = split_list(SAMPLE_TABLE[sample].get("rnaseq"))
+        for path in reads:
+            length = _measure_read_length(path)
+            if length is None:
+                continue
+            kind = "short" if length <= SHORT_READ_MAX_BP else "long"
+            print(f"rna.read_type: auto -> {kind} (median {length:.0f} bp over "
+                  f"the first {READ_SAMPLE_RECORDS} reads of "
+                  f"{Path(path).name}). Set rna.read_type to override.",
+                  file=sys.stderr)
+            return kind
+    print("rna.read_type: auto, but no read file could be measured; assuming "
+          "short, which is the usual case. Set rna.read_type to override.",
+          file=sys.stderr)
+    return "short"
+
+
+def _resolve_read_type():
+    """The value RESOLVED_READ_TYPE holds; "short" when nothing needs deciding.
+
+    A function rather than an expression at module level: Snakemake execs this
+    file with separate globals and locals, so a comprehension written out here
+    cannot see the names defined above it.
+    """
+    if str(config.get("rna", {}).get("read_type", "auto")).lower() != "auto":
+        return "short"
+    for sample in SAMPLES:
+        if has_rnaseq(sample):
+            return _detect_read_type()
+    return "short"
+
+
 def rna_read_type():
     """long | short. Decides the minimap2 preset AND StringTie's -L together."""
-    value = str(config.get("rna", {}).get("read_type", "long")).lower()
+    value = str(config.get("rna", {}).get("read_type", "auto")).lower()
+    if value == "auto":
+        return RESOLVED_READ_TYPE
     if value not in RNA_PRESETS:
         raise WorkflowError(
-            f"rna.read_type is {value!r}; expected one of {sorted(RNA_PRESETS)}."
+            f"rna.read_type is {value!r}; expected auto or one of "
+            f"{sorted(RNA_PRESETS)}."
         )
     return value
 
@@ -1005,6 +1078,7 @@ def validate_mask_model_pairing():
 RESOLVED_MODELS = validate_mask_model_pairing()
 
 
+
 def has_rnaseq(sample):
     return bool(SAMPLE_TABLE[sample].get("rnaseq"))
 
@@ -1101,6 +1175,11 @@ def diamond_tools(sample):
     if not protein_evidence_on(sample):
         return []
     return ["tiberius"] + (["td2"] if has_rnaseq(sample) else [])
+
+
+# Resolved once at load rather than per job: the preset and StringTie's mode
+# have to agree, and a dry run should show which one the reads chose.
+RESOLVED_READ_TYPE = _resolve_read_type()
 
 
 # Resolved once rather than per job: nvidia-smi must not be shelled out to for

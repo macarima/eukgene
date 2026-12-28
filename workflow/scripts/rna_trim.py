@@ -147,7 +147,9 @@ def resolve_io(snakemake, paired):
 def main(snakemake):
     threads = int(snakemake.threads or 1)
     rna = snakemake.config.get("rna", {})
-    read_type = str(rna.get("read_type", "long")).lower()
+    # From params, not the config: rna.read_type may read `auto`, and the
+    # workflow has already resolved it against the reads themselves.
+    read_type = str(snakemake.params.read_type).lower()
 
     if read_type != "short":
         raise SystemExit(

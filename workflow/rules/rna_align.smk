@@ -89,6 +89,8 @@ rule rna_trim_pe:
     wildcard_constraints:
         sample = "|".join(_PAIRED_SAMPLES) if _PAIRED_SAMPLES else "^$",
         pair = r"\d+",
+    params:
+        read_type = lambda w: rna_read_type(),
     threads: 4
     benchmark:
         WORK / "{sample}" / "benchmark" / "rna_trim.pair{pair}.tsv",
@@ -116,6 +118,8 @@ rule rna_trim_se:
     wildcard_constraints:
         sample = "|".join(_SINGLE_SAMPLES) if _SINGLE_SAMPLES else "^$",
         i = r"\d+",
+    params:
+        read_type = lambda w: rna_read_type(),
     threads: 4
     benchmark:
         WORK / "{sample}" / "benchmark" / "rna_trim.{i}.tsv",

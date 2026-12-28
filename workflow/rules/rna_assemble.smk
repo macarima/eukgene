@@ -9,6 +9,8 @@ rule rna_assemble:
     output:
         gtf     = WORK / "{sample}" / "rna" / "stringtie.gtf",
         introns = WORK / "{sample}" / "rna" / "introns.tsv",
+    params:
+        read_type = lambda w: rna_read_type(),
     threads: 2
     resources:
         mem_mb = mem_mb("rna_assemble"),

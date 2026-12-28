@@ -516,11 +516,14 @@ def test_stringtie_long_read_flag_follows_the_configured_read_type():
     assert long_cmd[1] == "a.bam", "the BAM is positional in stringtie"
     assert long_cmd[long_cmd.index("-o") + 1] == "o.gtf"
 
-    assert mod.resolve_long_reads({"rna": {"read_type": "long"}}) is True
-    assert mod.resolve_long_reads({"rna": {"read_type": "short"}}) is False
-    assert mod.resolve_long_reads({}) is True, "default agrees with -ax splice"
+    # The value arrives resolved, from params: rna.read_type may read `auto`,
+    # and only the workflow has the reads to resolve it against.
+    assert mod.resolve_long_reads("long") is True
+    assert mod.resolve_long_reads("short") is False
     with pytest.raises(SystemExit):
-        mod.resolve_long_reads({"rna": {"read_type": "paired"}})
+        mod.resolve_long_reads("auto"), "auto must never reach the script"
+    with pytest.raises(SystemExit):
+        mod.resolve_long_reads("paired")
 
 
 def test_introns_are_derived_from_exon_gaps_with_gtf_coordinates(tmp_path):
@@ -598,7 +601,7 @@ def test_minimap2_preset_and_stringtie_flag_agree_on_read_type():
 
     # StringTie's half of the coupling
     mod = _rna()
-    assert mod.resolve_long_reads({"rna": {"read_type": "short"}}) is False
+    assert mod.resolve_long_reads("short") is False
     assert "-L" not in mod.build_command("a.bam", "o.gtf", 1, False)
 
 
@@ -935,7 +938,8 @@ def test_rna_trim_refuses_to_run_on_long_reads(tmp_path):
                                      json=str(tmp_path / "f.json"),
                                      html=str(tmp_path / "f.html")),
         threads=2,
-        config={"rna": {"read_type": "long"}},
+        params=types.SimpleNamespace(read_type="long"),
+        config={"rna": {}},
     )
     with pytest.raises(SystemExit) as exc:
         mod.main(fake)
@@ -1082,3 +1086,51 @@ def test_auto_never_guesses_paired_beyond_two_files():
     assert paired_for(["r1.fq", "r2.fq"], setting="false") is False
     with pytest.raises(ValueError):
         paired_for(["r1.fq", "r2.fq"], setting="maybe")
+
+
+def test_read_type_auto_is_measured_from_the_reads(tmp_path):
+    """`auto` separates Illumina from long-read cDNA by median read length.
+
+    The wrong value here is not an error: `minimap2 -ax splice` is the LONG-read
+    preset, and on ~100 bp Illumina reads it mapped 0.00% of 68 million reads
+    when it was measured on the regression genome. That reaches the combiner as
+    a sample with no RNA evidence, which is exactly the shape of failure this
+    path has produced three times before. So the default guesses, and says so.
+
+    The threshold is safe because nothing sequences cDNA at 300 bp: an Illumina
+    run stops at 300 and a Nanopore or PacBio read is thousands.
+    """
+    import gzip
+    rules = Path(__file__).resolve().parents[1] / "workflow" / "rules"
+    source = (rules / "common.smk").read_text()
+    start = source.index("SHORT_READ_MAX_BP = ")
+    end = source.index("\ndef _detect_read_type(", start)
+
+    scope = {}
+    exec(compile(source[start:end], "common.smk", "exec"), scope)
+    measure = scope["_measure_read_length"]
+    assert scope["SHORT_READ_MAX_BP"] == 300
+
+    def fastq(name, lengths, compress=False):
+        path = tmp_path / name
+        body = "".join(f"@r{i}\n{'A' * n}\n+\n{'I' * n}\n"
+                       for i, n in enumerate(lengths))
+        if compress:
+            with gzip.open(path, "wt") as handle:
+                handle.write(body)
+        else:
+            path.write_text(body, encoding="utf-8")
+        return path
+
+    assert measure(fastq("illumina.fq", [101] * 50)) == 101
+    assert measure(fastq("gz.fq.gz", [151] * 50, compress=True)) == 151
+    assert measure(fastq("ont.fq", [1200, 3400, 800, 5000])) > 300
+    # The median, not the mean: a handful of long reads in a short-read run is
+    # ordinary and must not flip the preset for the whole sample.
+    assert measure(fastq("mixed.fq", [100] * 90 + [9000] * 10)) == 100
+    # Only the head is read, so the cap bounds the cost on a 30 GB run.
+    assert scope["READ_SAMPLE_RECORDS"] == 1000
+    assert measure(fastq("many.fq", [100] * 50 + [9000] * 50), records=50) == 100
+    # An empty or unreadable file says nothing rather than claiming a length.
+    assert measure(fastq("empty.fq", [])) is None
+    assert measure(tmp_path / "absent.fq") is None
