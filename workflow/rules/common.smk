@@ -1236,7 +1236,7 @@ def diamond_tools(sample):
     """
     if not protein_evidence_on(sample):
         return []
-    return ["tiberius"] + (["td2"] if has_rnaseq(sample) else [])
+    return list(PREDICTORS) + (["td2"] if has_rnaseq(sample) else [])
 
 
 # Resolved once at load rather than per job: the preset and StringTie's mode
