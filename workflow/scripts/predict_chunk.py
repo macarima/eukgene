@@ -345,11 +345,20 @@ def build_vipsania_command(fasta, gff3, model, *, batch_size, parallel,
     parallelisation inside the HMM and, left alone, picks a divisor of the
     state count near its square root (cli/annotate.py). We passed half the
     rule's threads, which is a different quantity and need not divide anything.
-    Measured on 0.5 Mb of Arabidopsis chromosome 1, four cores: -p 2 took 151 s,
-    -p 8 142 s, and upstream's own choice 140 s, all three producing byte-identical
-    GFF3. So it is not the reason a genome takes hours, and the value upstream
-    chooses is at least as fast as anything we would pass. It is therefore sent
-    only when `predictors.vipsania.parallel` is set explicitly.
+    Measured on 0.5 Mb of Arabidopsis chromosome 1, four cores:
+
+        -p 2      151 s   145 genes   byte-identical to upstream's choice
+        -p 8      142 s   145 genes   byte-identical to upstream's choice
+        default   140 s   145 genes
+        -p 1      323 s   124 genes   DIFFERENT, and twice as slow
+
+    So it is not the reason a genome takes hours. But **it is not an
+    output-invariant knob either**: at 1 the annotation loses 21 of 145 genes
+    and takes longer, which is what a two-core machine got when this passed
+    half the rule's threads. That is the whole reason it is now left alone --
+    not tidiness, but that the old formula made the result depend on the core
+    count. Pass it only through `predictors.vipsania.parallel`, and do not
+    pass 1.
     """
     cmd = list(entrypoint or ["vipsania"]) + [
         "annotate", str(model), str(fasta),
