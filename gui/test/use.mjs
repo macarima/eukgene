@@ -23,7 +23,9 @@ for (let i = 0; !browser; i++) {
   try { browser = await chromium.connectOverCDP("http://127.0.0.1:9222"); }
   catch (e) { if (i > 60) throw e; await new Promise((r) => setTimeout(r, 1000)); }
 }
-const page = browser.contexts()[0].pages()[0];
+// The port opens before the window has its page.
+const context = browser.contexts()[0];
+const page = context.pages()[0] ?? await context.waitForEvent("page");
 page.on("console", (m) => console.log("window:", m.text()));
 page.on("pageerror", (e) => console.log("window error:", e.message));
 const picture = (name) => page.screenshot({ path: path.join(out, name + ".png") });
@@ -34,6 +36,7 @@ async function either(good, n) {
 }
 
 try {
+  await page.waitForSelector("#setup:not([hidden])");
   await page.selectOption("#lang", "ko");
   await page.click("#install");
   await page.waitForTimeout(15000);
