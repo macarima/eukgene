@@ -101,6 +101,13 @@ predictors:
     group_limit: 200000
     # Left null so the CPU path takes 1. A larger batch needs a GPU.
     batch_size: null
+    # `-p`. NOT a thread count: upstream reads it as how far the HMM is
+    # parallelised and, left alone, picks a divisor of the state count near its
+    # square root. We used to send half the rule's threads, which is a different
+    # quantity. Measured on 0.5 Mb of Arabidopsis chromosome 1 on four cores:
+    # -p 2 151 s, -p 8 142 s, upstream's own choice 140 s, all byte-identical.
+    # So leave it null and let Vipsania choose; it is not the hours.
+    parallel: null
     # Vipsania is self-supervised: finetuning on the target genome needs only
     # the FASTA, no annotation and no evidence. Upstream recommends it and their
     # own table shows it helping in almost every clade. It needs a GPU, so it

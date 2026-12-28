@@ -1175,3 +1175,22 @@ def test_every_candidate_geneset_is_searched_with_diamond():
     assert 'CANDIDATE_GFF["td2"]' in prot
     assert "PREDICTORS[0]" not in prot, \
         "a geneset must be keyed by its own name, not by position"
+
+
+def test_vipsania_parallel_is_not_a_thread_count():
+    """Reported by the Windows GUI thread: -p sets how far the HMM is
+    parallelised, and upstream picks a divisor of the state count near its
+    square root when it is left alone. Half the rule's threads is a different
+    quantity, so it is sent only when asked for explicitly."""
+    import predict_chunk
+
+    bare = predict_chunk.build_vipsania_command(
+        "chunk.fa", "out.gff3", "Streptophyta",
+        batch_size=1, parallel=None, group_limit=200000)
+    assert "-p" not in bare, "upstream must be left to choose"
+    assert bare[bare.index("--group_limit") + 1] == "200000"
+
+    asked = predict_chunk.build_vipsania_command(
+        "chunk.fa", "out.gff3", "Streptophyta",
+        batch_size=1, parallel=8, group_limit=200000)
+    assert asked[asked.index("-p") + 1] == "8"

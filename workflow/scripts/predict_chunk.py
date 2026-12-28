@@ -327,7 +327,7 @@ def apply_id_prefix(gff3_path, prefix):
     tmp.replace(path)
 
 
-def build_vipsania_command(fasta, gff3, model, *, batch_size, threads,
+def build_vipsania_command(fasta, gff3, model, *, batch_size, parallel,
                            group_limit, entrypoint=None):
     """`vipsania annotate <model> <fasta>`.
 
@@ -340,14 +340,25 @@ def build_vipsania_command(fasta, gff3, model, *, batch_size, threads,
     sequence is annotated at once. 200 kb held the peak to 4.75 GiB on the
     regression genome, which fits the 16 GB floor with the aligner's index build
     excluded by the peak_mem token.
+
+    `-p` is NOT a thread count. Upstream reads it as the degree of
+    parallelisation inside the HMM and, left alone, picks a divisor of the
+    state count near its square root (cli/annotate.py). We passed half the
+    rule's threads, which is a different quantity and need not divide anything.
+    Measured on 0.5 Mb of Arabidopsis chromosome 1, four cores: -p 2 took 151 s,
+    -p 8 142 s, and upstream's own choice 140 s, all three producing byte-identical
+    GFF3. So it is not the reason a genome takes hours, and the value upstream
+    chooses is at least as fast as anything we would pass. It is therefore sent
+    only when `predictors.vipsania.parallel` is set explicitly.
     """
     cmd = list(entrypoint or ["vipsania"]) + [
         "annotate", str(model), str(fasta),
         "-o", str(gff3),
         "-B", str(int(batch_size)),
         "--group_limit", str(int(group_limit)),
-        "-p", str(int(threads)),
     ]
+    if parallel is not None:
+        cmd += ["-p", str(int(parallel))]
     return cmd
 
 
@@ -361,7 +372,7 @@ def run_vipsania(snakemake, out_gff3, use_gpu):
         out_gff3,
         snakemake.params.model_cfg,
         batch_size=batch_size,
-        threads=max(int(snakemake.threads or 1) // 2, 1),
+        parallel=options.get("parallel"),
         group_limit=options.get("group_limit", 200_000),
     )
     env = dict(os.environ)
