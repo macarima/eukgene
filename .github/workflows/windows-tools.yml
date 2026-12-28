@@ -56,7 +56,7 @@ jobs:
         with: {python-version: "3.12"}
       - uses: actions/download-artifact@v4
         with: {name: windows-tools, path: bin}
-      - run: pip install -q snakemake pytest pyyaml
+      - run: pip install -q snakemake pytest pyyaml numpy
       - run: |
           $env:PATH = "$pwd\bin;$env:PATH"
           python -m pytest -q -rP tests
