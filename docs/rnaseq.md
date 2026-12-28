@@ -34,6 +34,30 @@ rather than an error. minimap2 is pinned: `splice:sr` is absent from older
 builds, where an unpinned short-read run would fail at argument parsing or
 fall back to something not splice-aware at all.
 
+### Why `auto` is the default
+
+`read_type` defaulted to `long` until it was run on real data. The regression
+genome's reads are 2x51 bp NovaSeq, the default was not overridden, and
+`minimap2 -ax splice` mapped **0 of 67,997,002 primary reads, 0.00%**. Nothing
+failed: the BAM was written, StringTie read it, and the sample arrived at the
+combiner with no RNA evidence at all. The pipeline's own warnings fired
+correctly ("not one spliced alignment", "nothing reached the depth threshold"),
+which is why it was caught, but a default that is wrong for the commonest input
+should not be relying on a warning.
+
+So `auto` is now the default and it measures: the median length over the first
+1000 reads of the sample's first readable file, short at or below 300 bp. The
+threshold needs no judgement because nothing sequences cDNA near it -- an
+Illumina run stops at 300 and a Nanopore or PacBio cDNA read is thousands. The
+median rather than the mean, so a handful of long reads in a short-read run
+cannot flip the preset. Only the head of the file is read, so a gzipped 30 GB
+run costs a few kilobytes.
+
+It is still a guess, so it announces itself in the log with the measured value
+and the file it came from, and `rna.read_type: long | short` overrides it. The
+resolved value reaches `rna_trim`, `rna_align` and `rna_assemble` through
+`params`; the scripts refuse `auto` outright, so the three cannot drift apart.
+
 What remains open is accuracy, not capability. Neither preset has been run
 through our own harness, so the honest statement is that the tools support
 short reads and we have not measured what ours delivers. The measurement that

@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _proc import pipe, run  # noqa: E402
+from _proc import pipe  # noqa: E402
 
 log, bam = snakemake.log[0], snakemake.output.bam
 reads = list(snakemake.input.reads)
@@ -16,4 +16,3 @@ pipe(
     ["samtools", "sort", "-@", 2, "-o", bam, "-"],
     log=log,
 )
-run(["samtools", "index", bam], log=log)

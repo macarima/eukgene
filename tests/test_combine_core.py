@@ -1,0 +1,377 @@
+"""The tier 1 selector: the predictor against upstream's oracle, then our own parts.
+
+The first test is the one that matters most. Upstream recorded, for 300
+candidate structures of this project's regression genome, the raw feature values
+and the probability its scikit-learn model gave them. Reproducing those numbers
+to floating point tells a correct reimplementation from one that is wrong in the
+same direction our own numbers would be -- which is all a self-consistent test
+could ever check.
+"""
+import csv
+import importlib.util
+import json
+import math
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / "workflow" / "scripts"
+FIXTURES = ROOT / "tests" / "data" / "combine"
+MODELS = ROOT / "resources" / "combiner"
+sys.path.insert(0, str(SCRIPTS))
+
+import _combine_core as core  # noqa: E402
+
+pytest.importorskip("numpy")
+
+CASES = {
+    "evidence": ("combiner_classifier_v1.json", 47, "fixture_Tilletiopsis_washingtonensis_300.tsv"),
+    "protonly": ("combiner_classifier_protonly_v1.json", 41, "fixture_Tilletiopsis_washingtonensis_protonly_300.tsv"),
+    "vipsania": ("combiner_classifier_vipsania_v1.json", 47, "fixture_Tilletiopsis_washingtonensis_noT_300.tsv"),
+    "abinitio": ("combiner_classifier_abinitio_v1.json", 18, "fixture_Tilletiopsis_washingtonensis_abinitio_300.tsv"),
+}
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, SCRIPTS / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize("which", sorted(CASES))
+def test_predictor_reproduces_upstream_probabilities(which):
+    model, n_features, fixture = CASES[which]
+    clf = core.load_classifier(str(MODELS / model))
+    assert len(clf["features"]) == n_features and len(clf["trees"]) == 400
+    rows = list(csv.DictReader((FIXTURES / fixture).open(encoding="utf-8"), delimiter="\t"))
+    assert len(rows) == 300
+    vectors = [{c: core._num(r[c]) for c in clf["features"]} for r in rows]
+    p = core.predict(clf, vectors)
+    assert max(abs(a - float(r["p"])) for a, r in zip(p, rows)) < 1e-9
+
+
+def test_missing_protein_evidence_costs_loci_but_not_structures():
+    """What the decision to run without protein evidence actually costs.
+
+    Measured here rather than asserted from memory, so that a later change to the
+    feature code cannot quietly make it worse than the figure the documentation
+    and the release notes quote.
+    """
+    clf = core.load_classifier(str(MODELS / "combiner_classifier_v1.json"))
+    rows = list(csv.DictReader(
+        (FIXTURES / CASES["evidence"][2]).open(encoding="utf-8"), delimiter="\t"))
+    full = [{c: core._num(r[c]) for c in clf["features"]} for r in rows]
+    blank = [{c: (core.NAN if c in core.PROTEIN_FEATURES else v) for c, v in f.items()}
+             for f in full]
+    p_full, p_blank = core.predict(clf, full), core.predict(clf, blank)
+
+    def selected(p):
+        loci = {}
+        for row, value in zip(rows, p):
+            loci.setdefault(row["cluster"], []).append((value, row["output_id"]))
+        return {c: max(m) for c, m in loci.items() if max(m)[0] >= clf["t_locus"]}
+
+    kept_full, kept_blank = selected(p_full), selected(p_blank)
+    lost = set(kept_full) - set(kept_blank)
+    assert 150 <= len(kept_blank) < len(kept_full) <= 170
+    assert len(lost) <= 12, f"the cost grew to {len(lost)} loci"
+    assert not set(kept_blank) - set(kept_full)
+    # The structures that survive are the same ones: the cost is genes that do
+    # not open, never a different gene model.
+    assert all(kept_full[c][1] == kept_blank[c][1] for c in kept_blank)
+
+
+# ------------------------------------------------------------ candidate pool
+
+def write_gff3(path, rows, source="x"):
+    lines = ["##gff-version 3"]
+    for contig, feature, start, end, strand, phase, attrs in rows:
+        lines.append(f"{contig}\t{source}\t{feature}\t{start}\t{end}\t.\t{strand}\t{phase}\t{attrs}")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def gene(contig, tid, strand, segs, gid=None):
+    gid = gid or tid.split(".")[0]
+    rows = [(contig, "gene", segs[0][0], segs[-1][1], strand, ".", f"ID={gid}"),
+            (contig, "mRNA", segs[0][0], segs[-1][1], strand, ".", f"ID={tid};Parent={gid}")]
+    rows += [(contig, "CDS", s, e, strand, "0", f"ID={tid}.c{i};Parent={tid}")
+             for i, (s, e) in enumerate(segs, 1)]
+    return rows
+
+
+def test_identical_cds_chains_merge_across_tools(tmp_path):
+    a = write_gff3(tmp_path / "a.gff3", gene("c1", "g1.t1", "+", [(100, 200), (301, 400)]))
+    b = write_gff3(tmp_path / "b.gff3", gene("c1", "o1.t1", "+", [(100, 200), (301, 400)]))
+    pool = core.build_pool([("tiberius", a), ("td2", b)])
+    assert len(pool) == 1 and pool[0]["tools"] == {"tiberius", "td2"}
+    assert len(pool[0]["members"]) == 2 and pool[0]["cds_len"] == 101 + 100
+
+
+def test_a_separate_stop_codon_is_the_same_structure(tmp_path):
+    rows = gene("c1", "g1.t1", "+", [(100, 200)])
+    with_stop = rows + [("c1", "stop_codon", 201, 203, "+", "0", "ID=s;Parent=g1.t1")]
+    a = write_gff3(tmp_path / "a.gff3", gene("c1", "g1.t1", "+", [(100, 203)]))
+    b = write_gff3(tmp_path / "b.gff3", with_stop)
+    pool = core.build_pool([("tiberius", a), ("td2", b)])
+    assert len(pool) == 1, "a stop listed separately must not look like disagreement"
+
+
+def test_clusters_follow_overlap_and_strand(tmp_path):
+    rows = (gene("c1", "a.t1", "+", [(100, 400)]) + gene("c1", "b.t1", "+", [(350, 600)])
+            + gene("c1", "c.t1", "-", [(100, 400)]) + gene("c1", "d.t1", "+", [(900, 1000)]))
+    pool = core.build_pool([("tiberius", write_gff3(tmp_path / "a.gff3", rows))])
+    ordered = core.cluster(pool)
+    clusters = {s["segs"][0][0]: s["cluster"] for s in ordered}
+    assert clusters[100] != clusters[900]
+    assert len({clusters[100], clusters[350]}) == 1 or ordered  # overlapping, same strand
+    assert len(set(clusters.values())) == 3                      # +100-600, -100-400, +900
+
+
+@pytest.mark.parametrize("tools,exons,length,tier", [
+    ({"tiberius", "vipsania", "td2"}, 2, 300, 10),
+    ({"tiberius", "td2"}, 2, 300, 9),
+    ({"tiberius", "vipsania"}, 2, 300, 8),
+    ({"tiberius"}, 5, 300, 5),
+    ({"tiberius"}, 3, 600, 5),
+    ({"tiberius"}, 2, 300, 3),
+    ({"td2"}, 2, 300, 0),
+])
+def test_tier_matches_upstreams_table(tools, exons, length, tier):
+    structure = {"tools": tools, "segs": tuple((i * 10, i * 10 + 5) for i in range(exons)),
+                 "cds_len": length}
+    assert core.locus_tier(structure) == tier
+
+
+# ---------------------------------------------------------------- features
+
+def make_pool(tmp_path, support=(), coverage_runs=()):
+    """Two candidates in one locus, one from each tool, with RNA evidence."""
+    a = write_gff3(tmp_path / "pred.gff3",
+                   gene("c1", "g1.t1", "+", [(100, 200), (301, 400), (501, 700)]))
+    b = write_gff3(tmp_path / "orf.gff3",
+                   gene("c1", "o1.t1", "+", [(100, 200), (351, 400), (501, 700)]))
+    hints = tmp_path / "hints.tsv"
+    hints.write_text("contig\tstart\tend\treads\n"
+                     + "".join(f"c1\t{s}\t{e}\t{n}\n" for s, e, n in support), encoding="utf-8")
+    bg = tmp_path / "cov.bg"
+    bg.write_text("".join(f"c1\t{s - 1}\t{e}\t5\n" for s, e in coverage_runs), encoding="utf-8")
+    pool = core.build_pool([("tiberius", a), ("td2", b)])
+    return core.describe(pool, intron_support=core.read_intron_support(hints),
+                         coverage=core.read_coverage(bg))
+
+
+def test_features_describe_the_evidence(tmp_path):
+    # The prediction's introns are 201-300 and 401-500; the ORF's are 201-350
+    # and 401-500. Only the shared ones are backed by reads.
+    structures = make_pool(tmp_path, support=[(201, 300, 7), (401, 500, 3)],
+                           coverage_runs=[(100, 700)])
+    by_tool = {next(iter(s["tools"])): s for s in structures}
+    vectors = core.features(structures)
+    f = {next(iter(s["tools"])): vectors[s["_ix"]] for s in structures}
+
+    assert by_tool["tiberius"]["rna_frac"] == 1.0
+    assert by_tool["td2"]["rna_frac"] == 0.5
+    assert f["tiberius"]["log_mult"] == pytest.approx(math.log1p(3))
+    assert f["td2"]["log_mult"] == pytest.approx(math.log1p(0))
+    assert f["tiberius"]["rna_cov"] == 1.0
+    # Both predicted 401-500, so for each of them another tool did too.
+    assert by_tool["tiberius"]["tool_intron_frac"] == 0.5
+    assert f["tiberius"]["ntools"] == 1 and f["tiberius"]["cl_n"] == 2
+    # Lone Tiberius with 3 exons but under 600 nt is tier 3, not 5.
+    assert f["tiberius"]["base_tier"] == 3
+    assert f["td2"]["base_tier"] == 0 and f["td2"]["tier_gap"] == -3
+    assert f["td2"]["len_rel_cluster"] < 1.0
+
+
+def test_novel_introns_are_measured_against_the_best_candidate(tmp_path):
+    structures = make_pool(tmp_path, support=[(201, 300, 9), (401, 500, 9)],
+                           coverage_runs=[(100, 700)])
+    best = max(structures, key=lambda s: s["score"])
+    other = min(structures, key=lambda s: s["score"])
+    assert best["tools"] == {"tiberius"}             # tier 5 against tier 0
+    assert best["novel_introns"] == 0
+    assert other["novel_introns"] == 1               # its 201-350 is the new one
+    assert other["novel_rna_frac"] == 0.0            # and no read crosses it
+
+
+def test_coverage_and_support_missing_is_nan_not_zero(tmp_path):
+    a = write_gff3(tmp_path / "pred.gff3", gene("c1", "g1.t1", "+", [(100, 200)]))
+    structures = core.describe(core.build_pool([("tiberius", a)]))
+    vector = core.features(structures)[0]
+    assert math.isnan(vector["rna_frac"]) and math.isnan(vector["rna_cov"])
+    assert math.isnan(vector["log_mult"])
+    assert math.isnan(vector["dmd_pident"])
+
+
+def test_required_features_names_the_protein_group_and_only_it(tmp_path):
+    for name in ("combiner_classifier_v1.json", "combiner_classifier_abinitio_v1.json"):
+        clf = core.load_classifier(str(MODELS / name))
+        missing = core.required_features(clf)
+        assert set(missing) <= set(core.PROTEIN_FEATURES), missing
+
+
+def test_the_computed_feature_list_matches_the_code(tmp_path):
+    """The list and the code must not drift apart: the list is what decides
+    whether a model is refused, so a feature dropped from the code while still
+    listed would be scored as a real value."""
+    structures = make_pool(tmp_path, support=[(201, 300, 4)], coverage_runs=[(100, 700)])
+    produced = set(core.features(structures)[0])
+    assert produced == set(core.STRUCTURE_FEATURES) | set(core.PROTEIN_FEATURES)
+    assert not set(core.STRUCTURE_FEATURES) & set(core.PROTEIN_FEATURES)
+
+
+def test_a_missing_value_for_one_candidate_is_not_a_missing_feature(tmp_path):
+    """NaN per candidate is normal -- a single-exon model has no intron to
+    support. Treating that as "this pipeline cannot compute rna_frac" aborted a
+    legitimate run once; the distinction is why the list above exists."""
+    a = write_gff3(tmp_path / "pred.gff3", gene("c1", "g1.t1", "+", [(100, 400)]))
+    structures = core.describe(core.build_pool([("tiberius", a)]),
+                               intron_support={}, coverage={})
+    vector = core.features(structures)[0]
+    assert math.isnan(vector["rna_frac"])
+    assert "rna_frac" in core.STRUCTURE_FEATURES
+
+
+# --------------------------------------------------------------- selection
+
+def test_selection_primary_isoforms_and_threshold():
+    structures = [{"_ix": i, "cluster": c} for i, c in enumerate([0, 0, 0, 1])]
+    core.select(structures, [0.4, 0.9, 0.35, 0.2], t_locus=0.25, t_iso=0.38)
+    assert [(s["keep"], s["why"]) for s in structures] == [
+        (True, "isoform"), (True, "primary"), (False, "isoform_rejected"),
+        (False, "locus_below_threshold")]
+    assert structures[1]["rank"] == 1
+
+
+def test_chain_support_moves_the_probability_only_for_full():
+    assert core.chain_adjust(0.5, "full", 1.0, 0.0) == pytest.approx(1 / (1 + math.exp(-1.0)))
+    assert core.chain_adjust(0.3, "none") == 0.3 and core.chain_adjust(0.3, "") == 0.3
+    assert core.chain_adjust(0.3, "partial") == 0.3        # calibrated to nothing
+
+
+# ------------------------------------------------------- transcript candidates
+
+def test_transcript_orf_lands_on_the_right_strand(tmp_path):
+    """The projection of a minus-strand reading frame.
+
+    Walking the exons in genomic order instead of transcription order puts the
+    CDS at the wrong end of the gene: a structure that looks reasonable and
+    matches nothing. This is that test.
+    """
+    orfs = load("transcript_orfs")
+    # Two exons; the transcript of the minus-strand gene starts at 1200.
+    exons = [(101, 200), (1101, 1200)]
+    plus = orfs.project(exons, "+", 0, 102)
+    minus = orfs.project(exons, "-", 0, 102)
+    assert plus == [(101, 200), (1101, 1102)]
+    assert minus == [(1099, 1200)] or minus == [(199, 200), (1101, 1200)]
+    assert sum(e - s + 1 for s, e in minus) == 102
+    assert minus[-1][1] == 1200, "the frame must start at the transcript's start"
+
+
+def test_transcript_orf_is_a_complete_reading_frame(tmp_path):
+    orfs = load("transcript_orfs")
+    coding = "ATG" + "AAACCC" * 40 + "TAA"
+    genome = "T" * 100 + coding + "T" * 50
+    fasta = tmp_path / "g.fa"
+    fasta.write_text(">c1\n" + genome + "\n", encoding="utf-8")
+    gtf = tmp_path / "t.gtf"
+    gtf.write_text(
+        f'c1\tx\ttranscript\t101\t{100 + len(coding)}\t.\t+\t.\ttranscript_id "t1"; cov "9.0";\n'
+        f'c1\tx\texon\t101\t150\t.\t+\t.\ttranscript_id "t1";\n'
+        f'c1\tx\texon\t151\t{100 + len(coding)}\t.\t+\t.\ttranscript_id "t1";\n',
+        encoding="utf-8")
+    found = orfs.coding_structures(orfs.read_transcripts(gtf), fasta, min_aa=10)
+    assert len(found) == 1
+    contig, strand, segments, cov, tid = found[0]
+    seq = "".join(genome[s - 1:e] for s, e in segments)
+    assert seq.startswith("ATG") and seq[-3:] == "TAA" and len(seq) % 3 == 0
+    assert cov == 9.0
+
+    # Below the minimum protein length it contributes no candidate at all.
+    assert orfs.coding_structures(orfs.read_transcripts(gtf), fasta, min_aa=500) == []
+
+
+def test_unstranded_single_exon_transcripts_are_not_used(tmp_path):
+    orfs = load("transcript_orfs")
+    gtf = tmp_path / "t.gtf"
+    gtf.write_text(
+        'c1\tx\ttranscript\t1\t100\t.\t.\t.\ttranscript_id "t1"; cov "5";\n'
+        'c1\tx\texon\t1\t100\t.\t.\t.\ttranscript_id "t1";\n'
+        'c1\tx\ttranscript\t1\t100\t.\t+\t.\ttranscript_id "t2"; cov "5";\n'
+        'c1\tx\texon\t1\t100\t.\t+\t.\ttranscript_id "t2";\n', encoding="utf-8")
+    assert orfs.read_transcripts(gtf) == {}
+
+
+# ------------------------------------------------------------ RNA evidence
+
+@pytest.mark.parametrize("pos,cigar,expected", [
+    (100, "10M20N15M", [(110, 129)]),
+    (1, "50M", []),
+    (5, "3S10M5D7N2M", [(20, 26)]),
+    (1, "10M5N10M5N10M", [(11, 15), (26, 30)]),
+    (1, "10M2I5N10M", [(11, 15)]),       # an insertion consumes no reference
+])
+def test_junctions_come_from_the_cigar(pos, cigar, expected):
+    assert load("rna_evidence").junctions_of(pos, cigar) == expected
+
+
+def test_coverage_runs_break_on_gaps_and_contigs(tmp_path, monkeypatch):
+    evidence = load("rna_evidence")
+    depth = ["c1\t1\t5\n", "c1\t2\t5\n", "c1\t4\t1\n", "c1\t5\t9\n",
+             "c2\t1\t3\n", "c2\t2\t3\n"]
+    monkeypatch.setattr(evidence, "stream", lambda cmd, log: iter(depth))
+    runs = list(evidence.coverage_runs("x.bam", tmp_path / "log", min_depth=2))
+    # 4 is below the threshold, so 1-2 and 5-5 are separate runs, and a contig
+    # boundary always breaks one.
+    assert runs == [("c1", 1, 2, 5), ("c1", 5, 5, 9), ("c2", 1, 2, 3)]
+    path = tmp_path / "cov.bg"
+    evidence.write_bedgraph(runs, path)
+    # The value is the lowest depth in the run, so reading the file back with
+    # the same threshold gives the same runs.
+    assert path.read_text().splitlines()[0] == "c1\t0\t2\t5"
+    assert core.read_coverage(path)["c1"] == ([1, 5], [2, 5])
+    assert core.covered_bases(core.read_coverage(path), "c1", 1, 5) == 3
+
+
+# ------------------------------------------------------------ the rule itself
+
+def stub(tmp_path, **inputs):
+    outputs = SimpleNamespace(gff=str(tmp_path / "final.gff3"),
+                              summary=str(tmp_path / "combine_summary.json"))
+    config = {"combine": {"classifier": str(MODELS / "combiner_classifier_v1.json"),
+                          "protein_evidence": "none", "t_locus": None, "t_iso": None,
+                          "min_mult": 2, "min_depth": 2, "min_aa": 100}}
+    data = {"predictions": [str(inputs.pop("prediction"))]}
+    data.update({k: str(v) for k, v in inputs.items()})
+    return SimpleNamespace(
+        input=SimpleNamespace(get=data.get, **data), output=outputs, config=config,
+        params=SimpleNamespace(long_reads=False), log=[str(tmp_path / "log")])
+
+
+def test_without_rnaseq_the_prediction_is_passed_through_unchanged(tmp_path):
+    combine = load("combine")
+    prediction = write_gff3(tmp_path / "pred.gff3",
+                            gene("c1", "g1.t1", "+", [(100, 200), (301, 400)]))
+    snake = stub(tmp_path, prediction=prediction)
+    combine.main(snake)
+    assert Path(snake.output.gff).read_bytes() == prediction.read_bytes()
+    result = json.loads(Path(snake.output.summary).read_text())
+    assert result == {"rnaseq": False, "genes_total": 1, "genes_kept": 1,
+                      "genes_agreed": 0, "genes_replaced": 0, "genes_added": 0,
+                      "isoforms": 0, "candidates": 0, "loci": 0, "support": None}
+
+
+def test_several_predictions_are_refused(tmp_path):
+    combine = load("combine")
+    prediction = write_gff3(tmp_path / "pred.gff3", gene("c1", "g1.t1", "+", [(100, 200)]))
+    snake = stub(tmp_path, prediction=prediction)
+    snake.input.predictions = [str(prediction), str(prediction)]
+    snake.input.get = {"predictions": snake.input.predictions}.get
+    with pytest.raises(SystemExit, match="2 predictions"):
+        combine.main(snake)

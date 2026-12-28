@@ -79,3 +79,15 @@ Three details that change what you would actually have to do:
   MIT/BRAKER4 despite the name — the prefix is not a licence signal.
 * **Masking does not conflict.** Upstream does not assume masking either, so our
   masking-off default needs no reconciliation with anything borrowed here.
+
+## Paludamentum selection models and fixtures (Artistic-1.0)
+
+`resources/combiner/*.json` and `tests/data/combine/fixture_*.tsv` are upstream
+Paludamentum's own files, redistributed verbatim under Artistic-1.0, which
+allows verbatim copies that keep the notices. They are data (trees, thresholds,
+recorded probabilities), not source we build on, and the combiner itself is a
+reimplementation from the published specification -- see the "read, do not
+copy" entry above and `resources/combiner/README.md`.
+
+Upstream: https://github.com/Gaius-Augustus/Paludamentum, `conf/` and
+`tests/data/combine_classifier/`. Authors: Lars Gabriel, Katharina J. Hoff.

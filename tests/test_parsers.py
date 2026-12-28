@@ -516,11 +516,14 @@ def test_stringtie_long_read_flag_follows_the_configured_read_type():
     assert long_cmd[1] == "a.bam", "the BAM is positional in stringtie"
     assert long_cmd[long_cmd.index("-o") + 1] == "o.gtf"
 
-    assert mod.resolve_long_reads({"rna": {"read_type": "long"}}) is True
-    assert mod.resolve_long_reads({"rna": {"read_type": "short"}}) is False
-    assert mod.resolve_long_reads({}) is True, "default agrees with -ax splice"
+    # The value arrives resolved, from params: rna.read_type may read `auto`,
+    # and only the workflow has the reads to resolve it against.
+    assert mod.resolve_long_reads("long") is True
+    assert mod.resolve_long_reads("short") is False
     with pytest.raises(SystemExit):
-        mod.resolve_long_reads({"rna": {"read_type": "paired"}})
+        mod.resolve_long_reads("auto"), "auto must never reach the script"
+    with pytest.raises(SystemExit):
+        mod.resolve_long_reads("paired")
 
 
 def test_introns_are_derived_from_exon_gaps_with_gtf_coordinates(tmp_path):
@@ -598,7 +601,7 @@ def test_minimap2_preset_and_stringtie_flag_agree_on_read_type():
 
     # StringTie's half of the coupling
     mod = _rna()
-    assert mod.resolve_long_reads({"rna": {"read_type": "short"}}) is False
+    assert mod.resolve_long_reads("short") is False
     assert "-L" not in mod.build_command("a.bam", "o.gtf", 1, False)
 
 
@@ -935,7 +938,8 @@ def test_rna_trim_refuses_to_run_on_long_reads(tmp_path):
                                      json=str(tmp_path / "f.json"),
                                      html=str(tmp_path / "f.html")),
         threads=2,
-        config={"rna": {"read_type": "long"}},
+        params=types.SimpleNamespace(read_type="long"),
+        config={"rna": {}},
     )
     with pytest.raises(SystemExit) as exc:
         mod.main(fake)
@@ -979,13 +983,42 @@ def test_single_end_trimming_never_drops_files(tmp_path):
         mod.resolve_io(bad_pair, paired=True)
 
 
-def test_align_input_has_one_trimmed_file_per_raw_file():
-    """The count must not shrink between raw and trimmed, or reads vanish."""
-    from pathlib import Path as P
-    smk = (P(__file__).resolve().parents[1] / "workflow" / "rules" / "rna_align.smk").read_text()
-    body = smk[smk.index("def _trimmed_reads("):smk.index("rule rna_trim_pe:")]
-    assert "len(raw)" in body, "single-end must yield one output per input file"
-    assert "else 1\n" not in body, "a fixed 1 here drops every file after the first"
+def test_every_read_file_reaches_an_alignment_job():
+    """No file may be left out between the sample table and the aligner.
+
+    The count, not the text of a rule: reads that vanish here produce a smaller
+    evidence set and never an error.
+    """
+    reads = _load_script("_reads.py")
+    three = ["a.fq", "b.fq", "c.fq"]
+    assert reads.parts(three, paired=False) == 1
+    assert reads.part_reads(three, False, 1, "w") == [
+        "w/trimmed.1.fq.gz", "w/trimmed.2.fq.gz", "w/trimmed.3.fq.gz"]
+
+    four = ["r1a.fq", "r2a.fq", "r1b.fq", "r2b.fq"]
+    assert reads.pairs(four) == [("r1a.fq", "r2a.fq"), ("r1b.fq", "r2b.fq")]
+    assert reads.parts(four, paired=True) == 2
+    assert reads.part_reads(four, True, 2, "w") == ["w/trimmed.pair2.1.fq.gz",
+                                                    "w/trimmed.pair2.2.fq.gz"]
+    assert reads.part_reads(four, True, 2) == ["r1b.fq", "r2b.fq"]
+    # Untrimmed long reads go to the aligner as they are.
+    assert reads.part_reads(["ont.fq"], False, 1) == ["ont.fq"]
+    assert reads.parts([], paired=False) == 0
+    # Every file of every job, together, is every file of the sample.
+    for files, paired in ((three, False), (four, True)):
+        seen = [f for part in range(1, reads.parts(files, paired) + 1)
+                for f in reads.part_reads(files, paired, part)]
+        assert sorted(seen) == sorted(files)
+
+
+def test_read_list_separator_tolerates_a_comma_in_a_path():
+    reads = _load_script("_reads.py")
+    assert reads.split_reads("a.fq|b.fq") == ["a.fq", "b.fq"]
+    assert reads.split_reads("a.fq,b.fq") == ["a.fq", "b.fq"]      # older tables
+    # A Windows folder may contain a comma; this is why the separator moved.
+    assert reads.split_reads(r"C:/data, run 1/a.fq|C:/data, run 1/b.fq") == [
+        "C:/data, run 1/a.fq", "C:/data, run 1/b.fq"]
+    assert reads.split_reads("") == [] and reads.split_reads(None) == []
 
 
 def test_omark_commands_match_upstreams_own_ci():
@@ -1016,3 +1049,88 @@ def test_omark_commands_match_upstreams_own_ci():
 
     with pytest.raises(TypeError):
         mod.build_omark_command("out.omamer", "LUCA.h5", "outdir")
+
+
+def test_auto_never_guesses_paired_beyond_two_files():
+    """`auto` stays at exactly two short-read files, by behaviour not by text.
+
+    Parity cannot separate two pairs from four single-end runs, and several
+    single-end runs for one sample is ordinary. The wrong direction is the
+    expensive one: a sample guessed paired has fastp pair run 1 with run 2 as
+    mates, and minimap2's splice:sr then drops every read past the shortest
+    file's length -- 25,000 in, 10,000 out when it was measured -- with no
+    error anywhere. More than one pair is supported, but through
+    `rna.paired: true`, which is a statement rather than a count.
+    """
+    rules = Path(__file__).resolve().parents[1] / "workflow" / "rules"
+    source = (rules / "common.smk").read_text()
+    start = source.index("def rna_is_paired(")
+    end = source.index("\ndef ", start + 1)
+
+    def paired_for(files, setting="auto", read_type="short"):
+        scope = {
+            "config": {"rna": {"paired": setting}},
+            "rna_read_type": lambda: read_type,
+            "WorkflowError": ValueError,
+        }
+        exec(compile(source[start:end], "common.smk", "exec"), scope)
+        return scope["rna_is_paired"]("s", files)
+
+    assert paired_for(["r1.fq", "r2.fq"]) is True
+    for n in (1, 3, 4, 5, 6, 8):
+        assert paired_for([f"r{i}.fq" for i in range(n)]) is False, n
+    # Long reads are never paired, whatever the count.
+    assert paired_for(["a.fq", "b.fq"], read_type="long") is False
+    # An explicit statement still carries any number of pairs.
+    assert paired_for([f"r{i}.fq" for i in range(4)], setting="true") is True
+    assert paired_for(["r1.fq", "r2.fq"], setting="false") is False
+    with pytest.raises(ValueError):
+        paired_for(["r1.fq", "r2.fq"], setting="maybe")
+
+
+def test_read_type_auto_is_measured_from_the_reads(tmp_path):
+    """`auto` separates Illumina from long-read cDNA by median read length.
+
+    The wrong value here is not an error: `minimap2 -ax splice` is the LONG-read
+    preset, and on ~100 bp Illumina reads it mapped 0.00% of 68 million reads
+    when it was measured on the regression genome. That reaches the combiner as
+    a sample with no RNA evidence, which is exactly the shape of failure this
+    path has produced three times before. So the default guesses, and says so.
+
+    The threshold is safe because nothing sequences cDNA at 300 bp: an Illumina
+    run stops at 300 and a Nanopore or PacBio read is thousands.
+    """
+    import gzip
+    rules = Path(__file__).resolve().parents[1] / "workflow" / "rules"
+    source = (rules / "common.smk").read_text()
+    start = source.index("SHORT_READ_MAX_BP = ")
+    end = source.index("\ndef _detect_read_type(", start)
+
+    scope = {}
+    exec(compile(source[start:end], "common.smk", "exec"), scope)
+    measure = scope["_measure_read_length"]
+    assert scope["SHORT_READ_MAX_BP"] == 300
+
+    def fastq(name, lengths, compress=False):
+        path = tmp_path / name
+        body = "".join(f"@r{i}\n{'A' * n}\n+\n{'I' * n}\n"
+                       for i, n in enumerate(lengths))
+        if compress:
+            with gzip.open(path, "wt") as handle:
+                handle.write(body)
+        else:
+            path.write_text(body, encoding="utf-8")
+        return path
+
+    assert measure(fastq("illumina.fq", [101] * 50)) == 101
+    assert measure(fastq("gz.fq.gz", [151] * 50, compress=True)) == 151
+    assert measure(fastq("ont.fq", [1200, 3400, 800, 5000])) > 300
+    # The median, not the mean: a handful of long reads in a short-read run is
+    # ordinary and must not flip the preset for the whole sample.
+    assert measure(fastq("mixed.fq", [100] * 90 + [9000] * 10)) == 100
+    # Only the head is read, so the cap bounds the cost on a 30 GB run.
+    assert scope["READ_SAMPLE_RECORDS"] == 1000
+    assert measure(fastq("many.fq", [100] * 50 + [9000] * 50), records=50) == 100
+    # An empty or unreadable file says nothing rather than claiming a length.
+    assert measure(fastq("empty.fq", [])) is None
+    assert measure(tmp_path / "absent.fq") is None
