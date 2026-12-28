@@ -26,11 +26,7 @@ for (let i = 0; !browser; i++) {
 const page = browser.contexts()[0].pages()[0];
 page.on("console", (m) => console.log("window:", m.text()));
 page.on("pageerror", (e) => console.log("window error:", e.message));
-const picture = async (name) => {
-  await page.screenshot({ path: path.join(out, name + ".png") });
-  const small = await page.screenshot({ type: "jpeg", quality: 45 });
-  console.log("PICTURE", name, small.toString("base64")); // temporary
-};
+const picture = (name) => page.screenshot({ path: path.join(out, name + ".png") });
 const minutes = (n) => ({ timeout: n * 60000 });
 async function either(good, n) {
   await page.waitForSelector(`${good}, #error:not([hidden])`, minutes(n));
