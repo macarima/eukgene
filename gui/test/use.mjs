@@ -127,6 +127,8 @@ try {
   // Again with evidence: reads and proteins made from the genes just found.
   makeReads(path.join(work, "yeast", "final.gff3"), fasta.replace(/^>.*$/m, "").replace(/\s/g, "").toUpperCase());
   await page.click("#nav-new");
+  if (await page.inputValue("#genome") || await page.inputValue("#model")) throw new Error("the last analysis is still in the form");
+  await page.selectOption("#model", "fungi");
   await page.fill("#name", "yeast_rna");
   // This time saved with Windows line ends, which once shifted every gene.
   fs.writeFileSync(path.join(work, "chr1.fa"), fasta.trim().replace(/\r?\n/g, "\r\n") + "\r\n");
@@ -147,6 +149,7 @@ try {
   await page.waitForTimeout(5000);
   await picture("6-evidence-result");
   await checkResult("yeast_rna");
+  if (await page.locator("#reads li, #proteins li").count()) throw new Error("the last files are still in the form");
   const summary = JSON.parse(fs.readFileSync(path.join(work, "yeast_rna", "work", "yeast_rna", "combine_summary.json"), "utf8"));
   console.log(JSON.stringify(summary));
   if (!summary.rnaseq || !(summary.support.full + summary.support.single_exon > 30)) throw new Error("the reads were not used");

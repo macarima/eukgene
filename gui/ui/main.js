@@ -182,6 +182,20 @@ $("new").onsubmit = (event) => {
   });
 };
 
+/** So that no file of one analysis slips into the next. Only the output folder stays. */
+function clearForm() {
+  $("new").reset();
+  $("output").value = localStorage.output;
+  $("model").value = "";
+  reads = [];
+  proteins = [];
+  named = false;
+  scan();
+  drawThreads();
+  drawReads();
+  drawProteins();
+}
+
 // ---- running
 
 async function start(settings) {
@@ -199,6 +213,7 @@ async function start(settings) {
   $("log").textContent = "";
   try {
     await invoke("analyze", { settings, threads: threads() });
+    if (from === "new") clearForm();
     if (busy) { show("progress"); drawProgress(); }
   } catch (e) {
     setBusy(null);
