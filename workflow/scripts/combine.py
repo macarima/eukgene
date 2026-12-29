@@ -264,7 +264,15 @@ def count_genes(path):
 # `by_drusilla` and `by_td2` are features it splits on, so a predictor may only
 # occupy the slot it was trained in. Anything not listed here has no slot, and
 # the run is refused rather than quietly scored as a tool that disagrees.
-PREDICTOR_SLOTS = {"tiberius": "tiberius", "vipsania": "vipsania"}
+# The candidate slot each predictor's geneset enters the pool as. Tiberius and
+# Vipsania are slots the public classifier has features for (`by_tiberius`,
+# `by_vipsania`). AUGUSTUS has none: it is kept under its own name rather than
+# borrowed into another tool's slot, which would tell the model a tool it knows
+# proposed the structure. The effect is that the classifier underrates an
+# AUGUSTUS-only candidate -- one more reason the evidence selector is the mode
+# AUGUSTUS is meant for, where a confirmed intron decides instead.
+PREDICTOR_SLOTS = {"tiberius": "tiberius", "vipsania": "vipsania",
+                   "augustus": "augustus"}
 
 
 def check_inputs(predictions, predictors):
