@@ -51,6 +51,7 @@ function watch(seen) {
     if ($p) { "$($_.ProcessId) $($_.CommandLine -match 'vipsania.* annotate ') $([int64]$p.ProcessorAffinity) $($p.TotalProcessorTime.TotalSeconds) $(((Get-Date) - $p.StartTime).TotalSeconds)" } }`], { encoding: "utf8" });
   for (const line of found.stdout.trim().split(/\r?\n/).filter(Boolean)) {
     const [id, vipsania, affinity, cpu, age] = line.split(" ");
+    if (affinity === "0") continue; // it ended while it was being read; the earlier reading stays
     seen[id] = { tool: vipsania === "True" ? "vipsania" : "tiberius", affinity: Number(affinity), cpu: Number(cpu), age: Number(age) };
   }
 }
