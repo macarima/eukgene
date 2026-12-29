@@ -46,3 +46,9 @@ if [ -d "$S/Red" ]; then  # only when build.sh was asked for it
   (cd Red/src_2.0; mkdir -p ../bin/{exception,utility,nonltr}; make -s $J CXX=g++ red)
   cp Red/bin/Red bin/
 fi
+if [ -d "$S/augustus" ]; then
+  git clone -q "$S/augustus" augustus
+  mkdir augustus/bin
+  make -s $J -C augustus/src ZIPINPUT=false COMPGENEPRED=false SQLITE=false MYSQL=false augustus etraining
+  cp augustus/bin/* bin/
+fi

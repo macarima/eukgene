@@ -1,0 +1,79 @@
+diff --git a/src/augustus.cc b/src/augustus.cc
+index d656000..c6601ba 100644
+--- a/src/augustus.cc
++++ b/src/augustus.cc
+@@ -8,6 +8,9 @@
+  * date    |   author      |  changes
+  * --------|---------------|------------------------------------------
+  * 23.01.07| Mario Stanke  | enabled redirection of cout to outfile and cerr to errfile
++ *
++ * Changed in December 2026 by the eukgene project (https://github.com/macarima/eukgene):
++ * mkdir() has no mode on Windows, which also does not accept "folder/" in stat().
+  **********************************************************************/
+ 
+ // project includes
+@@ -769,8 +772,12 @@ void setParameters(){
+ 	    Properties::addProperty("/CompPred/outdir", outdir);
+ 	    // the directory actually exists? 
+ 	    struct stat buffer;
+-	    if( stat(outdir.c_str(), &buffer) == -1 || !S_ISDIR(buffer.st_mode)){
++	    if( stat((outdir + ".").c_str(), &buffer) == -1 || !S_ISDIR(buffer.st_mode)){
++#ifdef _WIN32
++		int err = mkdir(outdir.c_str()); // create it, if not
++#else
+ 		int err = mkdir(outdir.c_str(),0755); // create it, if not
++#endif
+ 		if (err != 0)
+ 		    throw ProjectError("Could not create output directory " + outdir);
+ 	    }
+diff --git a/src/properties.cc b/src/properties.cc
+index ec68216..1abd672 100644
+--- a/src/properties.cc
++++ b/src/properties.cc
+@@ -3,6 +3,10 @@
+  *
+  * License: Artistic License, see file LICENSE.TXT or
+  *          https://opensource.org/licenses/artistic-license-1.0
++ *
++ * Changed in December 2026 by the eukgene project (https://github.com/macarima/eukgene):
++ * get_self() finds the program on Windows, and the configuration folder is tested
++ * as "config/." because Windows does not accept "config/".
+  */
+ 
+ #include "properties.hh"
+@@ -17,6 +21,9 @@
+ #include <iostream>
+ #include <unistd.h>
+ #include <limits.h>
++#ifdef _WIN32
++#include <windows.h>
++#endif
+ 
+ void makelow(char& c)
+ {
+@@ -130,7 +137,7 @@ void Properties::init( int argc, char* argv[] )
+ 
+     // does the directory actually exist?
+     struct stat buffer;
+-    if( stat(configPath.c_str(), &buffer) == -1 || !S_ISDIR(buffer.st_mode)) {
++    if( stat((configPath + ".").c_str(), &buffer) == -1 || !S_ISDIR(buffer.st_mode)) {
+         throw ProjectError(configPath + " is not a directory. Could not locate directory " CFGPATH_KEY ".");
+     }
+     properties[CFGPATH_KEY] = configPath;
+@@ -629,7 +636,16 @@ static char* get_self(void)
+         if (!(path = (char*) malloc(allocated))) {
+             abort();
+         }
++#ifdef _WIN32
++        // returns the size of the buffer if the name does not fit
++        pos = GetModuleFileNameA(NULL, path, allocated - 1);
++        if (pos > 0) {
++            for (ssize_t i = 0; i < pos; i++)
++                if (path[i] == '\\')
++                    path[i] = '/';
++#else
+         if ((pos = readlink( "/proc/self/exe", path, allocated - 1 )) != -1) {
++#endif
+             path[pos] = '\0';
+         } else {
+             free(path);

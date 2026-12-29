@@ -1,0 +1,48 @@
+# Builds AUGUSTUS for native Windows and checks, on real Windows, that training
+# a new species and predicting genes give exactly the output of Linux. Separate
+# from "Windows tools" because the pipeline does not use AUGUSTUS yet.
+name: Windows AUGUSTUS
+on:
+  push:
+    paths: ["windows/native/*augustus*", "windows/native/build.sh", "windows/native/shim/*augustus*", "windows/native/shim/*rand*", "windows/native/shim/eukgene_win.c", ".github/workflows/windows-augustus.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -yq g++-mingw-w64-x86-64-posix libz-mingw-w64-dev
+      - name: Build for Windows and for Linux
+        run: |
+          windows/native/build.sh augustus
+          git clone -q windows/native/build/src/augustus linux  # without our patch
+          mkdir linux/bin
+          make -s -j4 -C linux/src ZIPINPUT=false COMPGENEPRED=false SQLITE=false MYSQL=false augustus etraining
+      - name: Test data and Linux reference
+        run: |
+          windows/native/run_augustus.sh linux/bin linux out_linux
+          cp linux/src/LICENSE.TXT windows/native/build/bin/AUGUSTUS-LICENSE.txt
+          mkdir source; cp -r --parents linux/config/{extrinsic,model,parameters,profile} linux/config/species/{generic,human,fly,caenorhabditis} linux/examples/{autoAug,chr2L,profile,example.fa} source
+          tar czf check.tar.gz -C source linux -C .. out_linux
+      - uses: actions/upload-artifact@v4
+        with: {name: augustus-windows, path: windows/native/build/bin, retention-days: 3}
+      - uses: actions/upload-artifact@v4
+        with: {name: check, path: check.tar.gz, retention-days: 3}
+  check:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults: {run: {shell: bash}}
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: augustus-windows, path: bin}
+      - uses: actions/download-artifact@v4
+        with: {name: check, path: .}
+      - run: tar xzf check.tar.gz
+      - run: windows/native/run_augustus.sh bin linux out_windows
+      - run: diff -rq out_linux out_windows && echo "identical to Linux"
