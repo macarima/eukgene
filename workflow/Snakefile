@@ -26,6 +26,7 @@ include: "rules/rna_align.smk"
 include: "rules/rna_assemble.smk"
 include: "rules/prot_align.smk"
 include: "rules/predict.smk"
+include: "rules/augustus.smk"
 include: "rules/combine.smk"
 include: "rules/evaluate.smk"
 

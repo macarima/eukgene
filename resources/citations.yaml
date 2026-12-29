@@ -75,6 +75,30 @@ vipsania:
       publisher = {Cold Spring Harbor Laboratory}
     }
 
+augustus:
+  rules: [augustus_train, augustus_chunk]
+  # Cited only when AUGUSTUS is among the active predictors.
+  predictors: [augustus]
+  plain: >-
+    Stanke M, Diekhans M, Baertsch R, Haussler D. Using native and syntenically
+    mapped cDNA alignments to improve de novo gene finding. Bioinformatics.
+    2008;24(5):637-644. doi:10.1093/bioinformatics/btn013
+  verified: true        # The one reference AUGUSTUS's own README gives, read
+                        # from the README at the pinned repository. It is the
+                        # hints paper, which is the right one here: this
+                        # pipeline runs AUGUSTUS with RNA-seq intron hints.
+  bibtex: |
+    @article{stanke2008augustus,
+      author  = {Stanke, Mario and Diekhans, Mark and Baertsch, Robert and Haussler, David},
+      title   = {Using native and syntenically mapped cDNA alignments to improve de novo gene finding},
+      journal = {Bioinformatics},
+      volume  = {24},
+      number  = {5},
+      pages   = {637--644},
+      year    = {2008},
+      doi     = {10.1093/bioinformatics/btn013}
+    }
+
 snakemake:
   rules: []
   always: true          # every run is a Snakemake run

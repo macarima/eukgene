@@ -120,6 +120,27 @@ predictors:
     # cannot be the default across the supported hardware range.
     finetune: false
 
+  # AUGUSTUS, the one predictor trained on the genome in front of it. Only runs
+  # when `augustus` is in predictors.active; see docs/augustus.md.
+  augustus:
+    # Meta-parameter optimisation rounds. 0 leaves AUGUSTUS's own defaults alone.
+    # Not 1 by default: optimising took over ten minutes on 200 genes and four
+    # slow cores, and no measurement yet says what it buys.
+    rounds: 0
+
+    # Two near-identical proteins teach the same gene twice. 0.8 of the shorter
+    # protein's residues is upstream's own aa2nonred.pl threshold.
+    redundancy: 0.8
+
+    # Single-exon genes carry no splice site to learn, so they are capped at this
+    # share of the training set. A genome whose genes really are intronless still
+    # trains on what it has.
+    single_exon_share: 0.2
+
+    # AUGUSTUS's stock config directory, copied before training. null lets the
+    # training script find it from the installed augustus.
+    config_path: null
+
 # ---------------------------------------------------------------- hardware
 #
 # Supported range: high-end laptop (the floor) up to a gaming desktop (the top).
@@ -390,3 +411,4 @@ io:
 # ---------------------------------------------------------------- samples
 # Filled from a test-set TSV; see config/test_sets/.
 test_set: config/test_sets/stage1_small.tsv
+

@@ -1,0 +1,169 @@
+"""The training set AUGUSTUS gets, and the hints it predicts with.
+
+Nothing here runs AUGUSTUS. What is tested is what we hand it: which genes are
+chosen to train on, and whether the hints file says what the combiner will
+later count as confirmed. Both are places where a wrong answer is silent --
+AUGUSTUS trains happily on bad genes and predicts happily from hints that point
+at nothing.
+"""
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "workflow" / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+
+import augustus_chunk  # noqa: E402
+import augustus_hints  # noqa: E402
+import training_candidates as candidates  # noqa: E402
+import training_genes as final  # noqa: E402
+
+
+def gff3(path, genes):
+    """genes: (id, contig, strand, [(start, end)])."""
+    lines = ["##gff-version 3"]
+    for gene, contig, strand, segs in genes:
+        lines.append(f"{contig}\tt\tgene\t{segs[0][0]}\t{segs[-1][1]}\t.\t{strand}"
+                     f"\t.\tID={gene}")
+        lines.append(f"{contig}\tt\tmRNA\t{segs[0][0]}\t{segs[-1][1]}\t.\t{strand}"
+                     f"\t.\tID={gene}.t1;Parent={gene}")
+        for i, (start, end) in enumerate(segs, 1):
+            lines.append(f"{contig}\tt\tCDS\t{start}\t{end}\t.\t{strand}\t0\t"
+                         f"ID={gene}.t1.c{i};Parent={gene}.t1")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def hints_table(path, rows):
+    path.write_text("contig\tstart\tend\treads\n"
+                    + "".join(f"{c}\t{a}\t{b}\t{n}\n" for c, a, b, n in rows),
+                    encoding="utf-8")
+    return path
+
+
+def test_only_genes_two_tools_agree_on_with_every_intron_confirmed(tmp_path):
+    """Three ways to fail, one way in.
+
+    `one_tool` nothing else proposed; `half` has an intron the reads do not
+    confirm; `both` is agreed and fully confirmed.
+    """
+    spliced = [(100, 200), (301, 400)]
+    other = [(1000, 1100), (1201, 1300)]
+    a = gff3(tmp_path / "a.gff3", [("both", "c1", "+", spliced),
+                                   ("half", "c1", "+", other),
+                                   ("one_tool", "c2", "+", spliced)])
+    b = gff3(tmp_path / "b.gff3", [("x1", "c1", "+", spliced),
+                                   ("x2", "c1", "+", other)])
+    table = hints_table(tmp_path / "introns.tsv",
+                        [("c1", 201, 300, 9)])          # `other`'s is missing
+
+    snake = SimpleNamespace(
+        config={"combine": {"min_mult": 2}},
+        input=SimpleNamespace(predictions=[str(a), str(b)],
+                              transcript_orfs=str(gff3(tmp_path / "orf.gff3", [])),
+                              hints_rna=str(table)),
+        params=SimpleNamespace(predictors=["tiberius", "vipsania"]),
+        output=SimpleNamespace(genes=str(tmp_path / "training.gff3"),
+                               neighbours=str(tmp_path / "neighbours.gff3")))
+    candidates.main(snake)
+
+    chosen = Path(snake.output.genes).read_text()
+    assert chosen.count("\tgene\t") == 1
+    assert "\t100\t400\t" in chosen
+    # The neighbours file is every candidate, including the ones not trained on:
+    # it exists to stop a training gene's flanking sequence running into them.
+    assert Path(snake.output.neighbours).read_text().count("\tgene\t") == 3
+
+
+def test_a_broken_reading_frame_never_trains(tmp_path):
+    """A stop inside, or no start: AUGUSTUS would learn the break."""
+    genes = gff3(tmp_path / "t.gff3", [("t1", "c1", "+", [(100, 400)]),
+                                       ("t2", "c1", "+", [(600, 900)]),
+                                       ("t3", "c1", "+", [(1000, 1300)])])
+    proteins = tmp_path / "t.faa"
+    proteins.write_text(">t1.t1\nMAAAK*\n>t2.t1\nMAA*AK*\n>t3.t1\nAAAK*\n",
+                        encoding="utf-8")
+    (tmp_path / "self.tsv").write_text("", encoding="utf-8")
+
+    snake = SimpleNamespace(
+        config={"predictors": {"augustus": {"single_exon_share": 1.0}}},
+        input=SimpleNamespace(genes=str(genes), proteins=str(proteins),
+                              self_hits=str(tmp_path / "self.tsv")),
+        output=SimpleNamespace(genes=str(tmp_path / "out.gff3"),
+                               report=str(tmp_path / "report.json")))
+    final.main(snake)
+    kept = Path(snake.output.genes).read_text()
+    assert "ID=t1\n" in kept and "ID=t2" not in kept and "ID=t3" not in kept
+    assert json.loads(Path(snake.output.report).read_text())["complete_orf"] == 1
+
+
+def test_near_identical_proteins_train_once(tmp_path):
+    """Upstream's test: identical residues over 0.8 of the shorter protein.
+
+    A gene family repeated through the genome would otherwise be most of what
+    the model sees.
+    """
+    assert final.redundant.__doc__
+    (tmp_path / "self.tsv").write_text(
+        "a.t1\tb.t1\t90\t100\t100\n"       # 90/100 -> redundant
+        "b.t1\ta.t1\t90\t100\t100\n"
+        "a.t1\tc.t1\t40\t100\t100\n",      # 40/100 -> not
+        encoding="utf-8")
+    dropped = final.redundant(tmp_path / "self.tsv", ["a.t1", "b.t1", "c.t1"])
+    assert dropped == {"b.t1"}, "the first in the order is the one kept"
+
+
+def test_single_exon_genes_do_not_take_over_the_set():
+    """They carry no splice site; a set full of them teaches no introns."""
+    chosen = ["s1", "s2", "s3", "s4", "i1", "i2", "i3", "i4"]
+    single = {"s1", "s2", "s3", "s4"}
+    kept = final.apply_single_exon_cap(chosen, single, share=0.2)
+    assert [g for g in kept if g in single] == ["s1"]
+    assert len([g for g in kept if g not in single]) == 4
+
+
+def test_hints_name_the_junctions_the_combiner_counts(tmp_path):
+    """One table, two readers: a hint AUGUSTUS gets is one the combiner counts.
+
+    Built from different evidence, the comparison between AUGUSTUS and the
+    other candidates would be meaningless.
+    """
+    table = hints_table(tmp_path / "introns.tsv",
+                        [("c1", 201, 300, 9), ("c1", 500, 600, 1)])
+    snake = SimpleNamespace(
+        config={"combine": {"min_mult": 2}},
+        input=SimpleNamespace(hints_rna=str(table)),
+        output=SimpleNamespace(hints=str(tmp_path / "hints.gff")))
+    augustus_hints.main(snake)
+    lines = Path(snake.output.hints).read_text().strip().splitlines()
+    assert len(lines) == 1, "the 1-read junction is below the same threshold"
+    field = lines[0].split("\t")
+    assert field[2] == "intron" and field[3:5] == ["201", "300"]
+    assert field[8] == "mult=9;pri=4;src=E"
+    assert field[6] == ".", "the table records no strand, so neither does the hint"
+
+
+def test_augustus_runs_in_this_runs_own_config_directory():
+    """No system-wide species, and no masking the trained model never saw."""
+    cmd = augustus_chunk.build_command("c.fa", "o.gff3", config_dir="/cfg",
+                                       hints="h.gff")
+    assert "--AUGUSTUS_CONFIG_PATH=/cfg" in cmd and "--species=target" in cmd
+    assert "--softmasking=0" in cmd and "--gff3=on" in cmd
+    assert "--hintsfile=h.gff" in cmd
+    assert any(a.startswith("--extrinsicCfgFile=") for a in cmd)
+    assert cmd[-1] == "c.fa"
+    # With no hints there must be no extrinsic file either: that pairing is
+    # what tells AUGUSTUS to score evidence at all.
+    bare = augustus_chunk.build_command("c.fa", "o.gff3", config_dir="/cfg")
+    assert not any("extrinsic" in a or "hintsfile" in a for a in bare)
+
+
+@pytest.mark.parametrize("protein,ok", [
+    ("MAAAK*", True), ("MAAAK", True), ("MAA*K*", False), ("AAAK*", False),
+    ("M*", False), ("MAA.K*", False),
+])
+def test_complete_orf(protein, ok):
+    assert final.complete_orf(protein) is ok
