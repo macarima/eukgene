@@ -82,3 +82,12 @@ def test_windows_line_ends_do_not_reach_the_predictors(tmp_path):
         stage(src, dst, mode)
         assert dst.read_bytes() == b">a\nACGT\nAC\n"
     assert src.read_bytes() == b">a\r\nACGT\r\nAC\r\n"
+
+
+def test_the_survey_of_protein_ids_reaches_the_second_species(tmp_path):
+    import runpy
+    survey_ids = runpy.run_path(str(
+        Path(__file__).parent.parent / "workflow/scripts/diamond_db.py"))["survey_ids"]
+    path = tmp_path / "p.faa"
+    path.write_text("".join(f">{taxid}_0:{i:06d}\nMK\n" for taxid in (7227, 7165) for i in range(20001)))
+    assert survey_ids(path) == (40002, 2, 0)
