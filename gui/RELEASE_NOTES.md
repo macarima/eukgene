@@ -1,0 +1,21 @@
+Finds genes in the genome of a eukaryote, in a window, without a terminal. For 64-bit Windows 10 (version 1903) or later with at least 16 GB of memory.
+
+**Install.** Download and open the file that ends in `setup.exe`. It needs no administrator rights. The app is not signed, so Windows shows "Windows protected your PC": choose **More info**, then **Run anyway**. At the first start the app downloads about 3 GB and needs about 8 GB of disk space.
+
+**What it does.** It predicts genes from a genome (FASTA). With RNA-seq reads it also corrects and adds genes, and proteins of related species can support that. Runs with RNA-seq take much longer.
+
+**Limits.** An NVIDIA graphics card is not used. Nematodes, red algae and protists other than diatoms are not supported yet. Proteins without RNA-seq do not change the result.
+
+**Licences.** The app is under the MIT licence. It contains DIAMOND, which is under GPL-3; its source is in `diamond-source-*.tar.xz`. The other licences are in the app.
+
+---
+
+진핵생물 게놈에서 유전자를 찾는 Windows 앱입니다. 터미널이 필요 없습니다. 64비트 Windows 10(버전 1903) 이상, 메모리 16 GB 이상이 필요합니다.
+
+**설치.** `setup.exe`로 끝나는 파일을 내려받아 실행하세요. 관리자 권한은 필요 없습니다. 서명하지 않은 앱이라 "Windows의 PC 보호" 화면이 나옵니다. **추가 정보**를 누른 다음 **실행**을 누르세요. 처음 시작할 때 약 3 GB를 내려받고, 디스크 공간이 약 8 GB 필요합니다.
+
+**기능.** 게놈(FASTA)에서 유전자를 예측합니다. RNA-seq 리드를 넣으면 유전자를 바로잡고 더하며, 근연종의 단백질을 근거로 함께 쓸 수 있습니다. RNA-seq을 넣으면 시간이 훨씬 오래 걸립니다.
+
+**한계.** NVIDIA 그래픽 카드는 쓰지 않습니다. 선충, 홍조류, 규조류가 아닌 원생생물은 아직 지원하지 않습니다. RNA-seq 없이 단백질만 넣으면 결과가 바뀌지 않습니다.
+
+**라이선스.** 앱은 MIT 라이선스입니다. GPL-3인 DIAMOND가 들어 있고, 소스는 `diamond-source-*.tar.xz`에 있습니다. 다른 라이선스는 앱에서 볼 수 있습니다.

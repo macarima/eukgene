@@ -5,6 +5,8 @@ on:
   push:
     paths: ["gui/**", "windows/**", "workflow/**", "config/**", "resources/**", ".github/workflows/windows-gui.yml"]
   workflow_dispatch:
+    inputs:
+      release: {description: "Make a draft release when everything passes", type: boolean, default: false}
 permissions:
   contents: read
 concurrency: {group: "${{ github.workflow }}-${{ github.ref }}", cancel-in-progress: true}
@@ -66,3 +68,21 @@ jobs:
           Start-Process -Wait "$dir\uninstall.exe" /S
           Start-Sleep 5
           if (Test-Path "$dir\eukgene-studio.exe") { throw "still installed" }
+  # A draft is visible only to people who can write to the repository.
+  release:
+    if: inputs.release
+    needs: use
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {contents: write}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: installer, path: files}
+      - run: |
+          version=$(jq -r .version gui/src-tauri/tauri.conf.json)
+          windows/native/diamond_source.sh "files/diamond-source-$version.tar.xz"
+          (cd files && sha256sum -- * > SHA256SUMS.txt)
+          gh release create "v$version" files/* --draft --target "$GITHUB_SHA" \
+            --title "Eukgene Studio $version" --notes-file gui/RELEASE_NOTES.md
+        env: {GH_TOKEN: "${{ github.token }}"}
