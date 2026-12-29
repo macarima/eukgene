@@ -60,6 +60,31 @@ def support_of(structure):
     return "full" if fraction >= 1.0 else ("partial" if fraction > 0 else "none")
 
 
+def evidence_of(structure):
+    """How much of a gene's intron structure any evidence confirms, and which.
+
+    `rna_support` beside it counts reads alone, which is what it always meant.
+    This one counts reads and protein alignments together, because either one
+    backs a gene: in a non-model organism the point of the protein database is
+    the genes the library did not express.
+
+    A partly confirmed gene is reported as `partial`, not as unsupported and
+    not as wrong. A gene can be partly deleted, partly expressed or cut by a
+    contig end, and which of those it is cannot be told from this. Nothing is
+    dropped or shortened on account of it.
+    """
+    if not structure["n_introns"]:
+        return "single_exon", ""
+    reads = structure.get("rna_intron_hits") or ()
+    protein = structure.get("prot_intron_hits") or ()
+    confirmed = core.evidence_introns(structure)
+    sources = ",".join(name for name, hits in (("rna", reads), ("protein", protein))
+                       if any(hits))
+    if not confirmed:
+        return "none", sources
+    return ("full" if confirmed >= structure["n_introns"] else "partial"), sources
+
+
 def origin_of(structure, locus_tools):
     """Where the chosen structure came from, in terms a user can act on.
 
@@ -94,9 +119,11 @@ def gff3_for_locus(members, gene_id):
     hi = max(s["segs"][-1][1] for s in kept)
     locus_tools = set().union(*(s["tools"] for s in members))
     primary = kept[0]
+    support, sources = evidence_of(primary)
     gene_attrs = (f"ID={gene_id};origin={origin_of(primary, locus_tools)};"
                   f"tools={','.join(sorted(primary['tools']))};"
-                  f"rna_support={support_of(primary)};p={primary['p']:.4f}")
+                  f"rna_support={support_of(primary)};support={support};"
+                  f"evidence={sources or 'none'};p={primary['p']:.4f}")
     lines = [f"{contig}\teukgene\tgene\t{lo}\t{hi}\t.\t{strand}\t.\t{gene_attrs}"]
     for n, structure in enumerate(kept, 1):
         mrna = f"{gene_id}.t{n}"
@@ -130,6 +157,7 @@ def write_gff3(structures, path):
         locus_tools = set().union(*(s["tools"] for s in members))
         counts[origin_of(primary, locus_tools)] += 1
         counts["support_" + support_of(primary)] += 1
+        counts["evidence_" + evidence_of(primary)[0]] += 1
         counts["isoforms"] += len(kept) - 1
         blocks.append((primary["contig"], primary["segs"][0][0], members))
 
@@ -159,6 +187,10 @@ def summary(rnaseq, counts, candidates=0, loci=0):
         "loci": loci,
         "support": {kind: counts.get("support_" + kind, 0) for kind in SUPPORT_KINDS}
                    if rnaseq else None,
+        # Reads and protein together: what share of the genes delivered has
+        # anything behind it, and how many rest on the model alone.
+        "evidence": {kind: counts.get("evidence_" + kind, 0)
+                     for kind in SUPPORT_KINDS} if rnaseq else None,
     }
 
 
@@ -315,7 +347,16 @@ def main(snakemake):
         introns = rescue.get("introns")
         prot = options.get("rescue_protein") or {}
         dmd = options.get("rescue_diamond") or {}
-        core.select(structures, probabilities,
+        chooser = str(options.get("selector", "classifier")).strip().lower()
+        if chooser not in {"classifier", "evidence"}:
+            raise ValueError(
+                f"combine.selector is {options.get('selector')!r}; expected "
+                f"classifier or evidence.")
+        choose = core.select if chooser == "classifier" else core.select_by_evidence
+        if chooser == "evidence":
+            print("selector: read agreement decides loci with confirmed "
+                  "introns; the classifier decides the rest", file=sys.stderr)
+        choose(structures, probabilities,
                     t_locus=_threshold(options.get("t_locus"), clf["t_locus"]),
                     t_iso=_threshold(options.get("t_iso"), clf["t_iso"]),
                     rescue=None if introns is None else
