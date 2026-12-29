@@ -26,7 +26,7 @@ jobs:
           windows/native/run_augustus.sh linux/bin linux out_linux
           cp linux/src/LICENSE.TXT windows/native/build/bin/AUGUSTUS-LICENSE.txt
           mkdir source; cp -r --parents linux/config/{extrinsic,model,parameters,profile} linux/config/species/{generic,human,fly,caenorhabditis} linux/examples/{autoAug,chr2L,profile,example.fa} source
-          tar czf check.tar.gz -C source linux -C .. out_linux
+          tar czhf check.tar.gz -C source linux -C .. out_linux
       - uses: actions/upload-artifact@v4
         with: {name: augustus-windows, path: windows/native/build/bin, retention-days: 3}
       - uses: actions/upload-artifact@v4

@@ -58,6 +58,8 @@ besides these programs is in [docs/augustus.md](../../docs/augustus.md).
 
 * It needs no library: comparative prediction, gzipped input and databases are
   switched off with upstream's own options.
+* `config/profile/default.qij` is a symlink upstream. Copy the file itself when
+  packing for Windows.
 * `shim/augustus.patch` finds the program's own folder and tests folders the way
   Windows accepts.
 * It estimates probabilities from random samples, so its output depends on
