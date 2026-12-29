@@ -378,6 +378,97 @@ tried and dropped: it was chosen by looking at the *Drosophila* numbers, which
 is how a rule gets fitted to one genome. This one is here because grouping
 genes that share no coding base is wrong on its own terms.
 
+## Choosing by evidence instead of by probability
+
+The classifier was trained on other species' candidate pools, and what it knows
+about a gene comes from the clade model that proposed it. Run it on a genome no
+clade model fits and the probability is least informative exactly where it is
+needed: a candidate the reads confirm can lose to one they do not.
+
+`combine.selector` picks the rule.
+
+* `classifier` -- the trained selector decides every locus, as measured in the
+  sections above.
+* `evidence` -- at a locus where reads or protein alignments confirm any
+  intron, the model with the most confirmed introns wins; ties go to the
+  probability. Every locus where nothing is confirmed is still the
+  classifier's, which is every intronless gene and every gene neither the
+  library nor a relative covers. `t_locus` does not move.
+* `auto` (the default) -- `evidence` when the first active predictor is not
+  Tiberius, `classifier` when it is.
+
+Three things it deliberately does not do. **An unconfirmed intron is never
+counted against a model**: a gene can be partly deleted, partly expressed or
+cut by a contig end, and subtracting for that would prefer the truncated model
+every time. **Nothing is lengthened** to match a relative's full-length
+protein. And **isoforms are left to `t_iso`**, as in classifier mode -- which
+structure is the gene and which alternative transcripts are listed beside it
+are separate questions.
+
+### Measured, same candidate pool, before and after
+
+| | exon F1 | transcript F1 | exact matches |
+|---|---|---|---|
+| Fungus, general Vipsania model | 63.8 -> **72.4** | 34.1 -> **46.5** | 2,250 -> **3,052** |
+| Fungus, Vipsania only, fungi model | 84.7 -> **86.1** | 67.2 -> 66.8 | 4,467 -> **4,508** |
+| Fungus, Tiberius + Vipsania | 86.5 -> 86.6 | 68.9 -> 68.7 | 4,643 -> 4,651 |
+| *Drosophila* chr 2 | 87.4 -> **89.3** | 68.7 -> 67.7 | 4,817 -> 4,863 |
+| *Arabidopsis* chr1+2 | 89.6 -> **90.1** | 70.8 -> 70.7 | 9,711 -> 9,800 |
+| Diatom | 56.2 -> 55.7 | 59.9 -> 59.3 | 6,666 -> 6,663 |
+
+The case it was written for is the first row: a genome with no clade model of
+its own, where it buys 8.6 exon F1 and 800 exactly matched transcripts. Where a
+clade model does fit, it is close to flat -- a little better on exons, a little
+worse on transcripts, and the diatom loses 0.5 exon F1. That asymmetry is why
+`auto` reads the base predictor rather than being on everywhere.
+
+**What it costs: transcript precision.** On *Drosophila*, exon precision goes
+95.7 -> 93.4 and transcript precision 86.6 -> 82.2, with isoforms 217 -> 579.
+Evidence opens loci the classifier had closed, and the model it displaced often
+still passes `t_iso` and is listed as an isoform. Restricting isoforms to
+candidates the evidence backs as well as the winner was tried and dropped: on
+*Arabidopsis* those isoforms are mostly correct transcripts and 248 exact
+matches go with them, while on *Drosophila* they cost precision. Two genomes
+disagree, so the rule was left as it is rather than fitted to either.
+
+## Running without Tiberius
+
+Tiberius has no model for many clades, and in those organisms its accuracy is
+not what it is on the seven it was trained for. `predictors.active:
+[vipsania]` runs the pipeline on Vipsania and the reads alone, which is the
+configuration for a non-model organism.
+
+The report is then counted against **the first active predictor**, named in the
+summary as `base`, and `origin=` on each gene follows the same base. Counting
+against Tiberius in a run Tiberius was not part of would mark every gene
+`added`, which says nothing. A summary with no `base` key comes from before
+this existed, where the base was always Tiberius.
+
+## Genes a relative's protein no longer reads through
+
+Each gene carries `possible_pseudogene=yes|no|unknown`. `yes` means protein
+alignments cover the gene and **every one of them** carries a frameshift or an
+in-frame stop -- the ordinary signature of a pseudogene, and the one thing in
+miniprot's output that says so without a threshold. One broken alignment proves
+nothing when ten relatives were searched, so a single clean alignment through
+the locus clears the mark.
+
+`unknown` is not `no`: with no protein database there is nothing that could
+show the damage, and `no` would read as a clean bill.
+
+The mark adds an attribute and nothing else. The gene stays in the output and
+counts towards every number in the report, because whether it is a pseudogene,
+a fast-evolving gene or a mis-assembly is not decidable from this -- that is
+the researcher's question. On the regression genome 29 of 6,437 genes are
+marked (28 frameshift, 1 in-frame stop).
+
+Length is deliberately not a signal. A short alignment is as easily a
+paralogue, a shuffled domain or a contig that ends mid-gene, so flagging it
+would mark intact genes in exactly the organisms this is for. How much of a
+gene the evidence covers is reported separately: `support=full|partial|none`
+on the gene line, over reads and protein together, with an `evidence` block in
+the summary. `rna_support=` still counts reads alone.
+
 ## What is still to measure
 
 * **A genome above 100 Mb.** All three are small. Vipsania's cost is linear in

@@ -132,6 +132,172 @@ def test_clusters_follow_overlap_and_strand(tmp_path):
     assert len(set(clusters.values())) == 3                      # +100-600, -100-400, +900
 
 
+def _locus(**per_structure):
+    """Two candidates in one locus, with the fields the evidence rule reads."""
+    out = []
+    for i, fields in enumerate(per_structure["members"]):
+        structure = {"contig": "c1", "strand": "+", "cluster": 0, "_ix": i,
+                     "tools": fields.get("tools", {"tiberius"}),
+                     "segs": tuple((j * 100, j * 100 + 50)
+                                   for j in range(fields["n_introns"] + 1)),
+                     "n_introns": fields["n_introns"],
+                     "rna_intron_hits": fields.get("rna", ()),
+                     "prot_intron_hits": fields.get("prot", ())}
+        structure["rna_introns"] = sum(structure["rna_intron_hits"])
+        structure["rna_frac"] = (structure["rna_introns"] / fields["n_introns"]
+                                 if fields["n_introns"] else "")
+        out.append(structure)
+    return out
+
+
+def _miniprot(path, blocks):
+    """A miniprot GFF: (contig, strand, segs, fs, st) per alignment."""
+    lines = ["##gff-version 3"]
+    for i, (contig, strand, segs, fs, st) in enumerate(blocks, 1):
+        lines.append(f"##PAF\tP{i}\t200\t0\t200\t{strand}\t{contig}\t9\t0\t9"
+                     f"\t1\t1\t0\tAS:i:1\tfs:i:{fs}\tst:i:{st}")
+        lines.append(f"{contig}\tminiprot\tmRNA\t{segs[0][0]}\t{segs[-1][1]}\t1\t"
+                     f"{strand}\t.\tID=MP{i};Target=P{i} 1 200")
+        for start, end in segs:
+            lines.append(f"{contig}\tminiprot\tCDS\t{start}\t{end}\t1\t{strand}"
+                         f"\t0\tParent=MP{i}")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def test_a_gene_every_protein_reads_through_is_not_a_pseudogene(tmp_path):
+    """One broken alignment proves nothing when ten relatives were searched.
+
+    A distant homologue shifts frame readily. What says pseudogene is that no
+    protein reads through the locus at all.
+    """
+    path = _miniprot(tmp_path / "mp.gff",
+                     [("c1", "+", [(100, 400)], 1, 0),
+                      ("c1", "+", [(100, 400)], 0, 0)])
+    alignments = core.read_protein_alignments([path])
+    model = {"contig": "c1", "strand": "+", "segs": ((100, 400),)}
+    assert core.damage_of(model, alignments) == ""
+
+
+def test_a_gene_no_protein_reads_through_is_marked(tmp_path):
+    path = _miniprot(tmp_path / "mp.gff",
+                     [("c1", "+", [(100, 400)], 1, 0),
+                      ("c1", "+", [(150, 380)], 0, 2),
+                      ("c1", "+", [(9000, 9100)], 0, 0)])
+    alignments = core.read_protein_alignments([path])
+    model = {"contig": "c1", "strand": "+", "segs": ((100, 400),)}
+    assert core.damage_of(model, alignments) == "frameshift"
+    # A clean alignment on the other strand is a different gene.
+    other = {"contig": "c1", "strand": "-", "segs": ((100, 400),)}
+    assert core.damage_of(other, alignments) == ""
+    # And a gene no protein covers at all is not marked either way.
+    far = {"contig": "c1", "strand": "+", "segs": ((5000, 5200),)}
+    assert core.damage_of(far, alignments) == ""
+
+
+def test_the_report_is_counted_against_the_first_active_predictor():
+    """With Tiberius off, Vipsania is the geneset the names are relative to.
+
+    Read against Tiberius there, every gene would be counted as "added", which
+    tells the user nothing about a run Tiberius was not part of.
+    """
+    combine = load("combine")
+    gene = {"tools": {"vipsania"}}
+    assert combine.origin_of(gene, {"vipsania", "td2"}, base="vipsania") == "vipsania"
+    assert combine.origin_of(gene, {"vipsania"}, base="tiberius") == "added"
+    assert combine.origin_of({"tools": {"td2"}}, {"vipsania", "td2"},
+                             base="vipsania") == "replaced"
+    report = combine.summary(True, {"vipsania": 7, "agreed": 3, "genes": 10},
+                             base="vipsania")
+    assert report["base"] == "vipsania" and report["genes_kept"] == 10
+
+
+def test_auto_picks_the_rule_from_the_base_predictor():
+    """Tiberius brings a clade model; a run without it has none that fits."""
+    combine = load("combine")
+    assert combine.resolve_selector("auto", "tiberius") == "classifier"
+    assert combine.resolve_selector("auto", "vipsania") == "evidence"
+    assert combine.resolve_selector("classifier", "vipsania") == "classifier"
+    assert combine.resolve_selector("evidence", "tiberius") == "evidence"
+    with pytest.raises(ValueError):
+        combine.resolve_selector("yes", "tiberius")
+
+
+def test_with_no_protein_database_the_mark_is_unknown():
+    """Saying "no" with nothing to judge by would read as a clean bill."""
+    combine = load("combine")
+    assert combine.pseudogene_of({}) == "unknown"
+    assert combine.pseudogene_of({"damage": ""}) == "no"
+    assert combine.pseudogene_of({"damage": "inframe_stop"}) == "inframe_stop"
+
+
+def test_evidence_beats_a_higher_probability():
+    """The point of the switch: the reads outrank the trained selector.
+
+    The classifier is confident about the model the reads contradict, because
+    its clade model, not this genome, taught it what a gene looks like here.
+    """
+    members = _locus(members=[{"n_introns": 2, "rna": (False, False)},
+                              {"n_introns": 2, "rna": (True, True)}])
+    core.select_by_evidence(members, [0.9, 0.3], t_locus=0.02, t_iso=0.5)
+    winner = next(s for s in members if s["keep"] and s["rank"] == 1)
+    assert winner["rna_introns"] == 2 and winner["why"] == "evidence"
+
+
+def test_an_unconfirmed_intron_is_not_counted_against_a_model():
+    """A gene can be partly deleted or partly expressed.
+
+    The longer model has two introns nothing confirms. It still wins, because
+    it has more confirmed introns than its rival -- the rule counts what is
+    confirmed and never subtracts for what is missing. Treating partial
+    agreement as disagreement would pick the truncated model every time.
+    """
+    members = _locus(members=[{"n_introns": 4, "rna": (True, True, False, False)},
+                              {"n_introns": 1, "rna": (True,)}])
+    core.select_by_evidence(members, [0.3, 0.9], t_locus=0.02, t_iso=0.5)
+    winner = next(s for s in members if s["keep"] and s["rank"] == 1)
+    assert winner["n_introns"] == 4
+
+
+def test_a_protein_confirms_an_intron_no_read_covers():
+    """Either kind of evidence backs a gene; the union is what counts.
+
+    In a non-model organism the protein database is there for the genes this
+    library did not express, so a protein-only confirmation has to count.
+    """
+    members = _locus(members=[{"n_introns": 2, "rna": (True, False),
+                               "prot": (False, True)},
+                              {"n_introns": 2, "rna": (True, False)}])
+    core.select_by_evidence(members, [0.1, 0.9], t_locus=0.02, t_iso=0.5)
+    winner = next(s for s in members if s["keep"] and s["rank"] == 1)
+    assert core.evidence_introns(winner) == 2
+
+
+def test_a_locus_with_no_evidence_is_left_to_the_classifier():
+    """Intronless genes and unexpressed ones: the reads cannot speak for them."""
+    members = _locus(members=[{"n_introns": 2, "rna": (False, False)},
+                              {"n_introns": 3, "rna": (False, False, False)}])
+    core.select_by_evidence(members, [0.9, 0.4], t_locus=0.02, t_iso=0.5)
+    winner = next(s for s in members if s["keep"] and s["rank"] == 1)
+    assert winner["p"] == 0.9 and winner["why"] == "primary"
+
+
+def test_a_transcript_only_locus_needs_every_intron_confirmed():
+    """Nothing but ORFs called from the assembly proposed anything here.
+
+    The ORF comes from the transcripts, so the transcripts cannot also be the
+    reason to believe it: the evidence has to account for the whole structure.
+    """
+    members = _locus(members=[{"n_introns": 3, "rna": (True, True, False),
+                               "tools": {"td2"}}])
+    core.select_by_evidence(members, [0.01], t_locus=0.02, t_iso=0.5)
+    assert not any(s["keep"] for s in members)
+    members = _locus(members=[{"n_introns": 3, "rna": (True, True, True),
+                               "tools": {"td2"}}])
+    core.select_by_evidence(members, [0.01], t_locus=0.02, t_iso=0.5)
+    assert [s["why"] for s in members] == ["evidence"]
+
+
 def test_a_gene_inside_anothers_intron_is_not_a_rival(tmp_path):
     """The bug the *Drosophila* run found: nested genes shared a locus.
 
@@ -406,9 +572,11 @@ def test_without_rnaseq_the_prediction_is_passed_through_unchanged(tmp_path):
     combine.main(snake)
     assert Path(snake.output.gff).read_bytes() == prediction.read_bytes()
     result = json.loads(Path(snake.output.summary).read_text())
-    assert result == {"rnaseq": False, "genes_total": 1, "genes_kept": 1,
+    assert result == {"rnaseq": False, "base": "tiberius",
+                      "genes_total": 1, "genes_kept": 1,
                       "genes_agreed": 0, "genes_replaced": 0, "genes_added": 0,
-                      "isoforms": 0, "candidates": 0, "loci": 0, "support": None}
+                      "isoforms": 0, "candidates": 0, "loci": 0, "support": None,
+                      "evidence": None, "possible_pseudogenes": None}
 
 
 def test_several_predictions_are_refused(tmp_path):

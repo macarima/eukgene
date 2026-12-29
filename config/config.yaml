@@ -252,6 +252,23 @@ combine:
   # costs 1.6 exon F1, which the project's own criteria forbid.
   # null falls back to the model's value.
   t_locus: 0.02
+
+  # Which rule chooses the gene at a locus.
+  #   classifier -- the trained selector's probability, as measured above.
+  #   evidence   -- at a locus where the reads confirm an intron, the model
+  #                 with the most confirmed introns wins and the classifier
+  #                 decides only the rest. Meant for a genome whose clade
+  #                 model does not fit, where the probability is least
+  #                 informative. Not the default: unmeasured on the genomes
+  #                 the default was measured on.
+  #   auto       -- evidence where the first active predictor is not Tiberius,
+  #                 classifier where it is. Tiberius runs with a clade model
+  #                 the classifier was measured alongside; a run with Tiberius
+  #                 switched off is one no clade model fits, which is where
+  #                 agreement with the reads was measured to help most
+  #                 (exon F1 63.8 -> 72.4 on the regression genome with
+  #                 Vipsania's general model).
+  selector: auto
   t_iso: null
   # Spliced reads needed before a junction counts as supported, and read depth
   # before a base counts as covered. Upstream's training defaults; the model was
