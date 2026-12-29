@@ -1,0 +1,9 @@
+# AUGUSTUS, pinned. 3.6.0 is the version the native Windows build was made
+# from and verified byte-identical against on real Windows, so the two
+# platforms must stay on the same version: a parameter file written by one and
+# read by the other is the whole point of training here.
+#
+# etraining ships with augustus itself; no separate package.
+channels: [conda-forge, bioconda]
+dependencies:
+  - augustus =3.6.0

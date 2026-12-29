@@ -48,7 +48,7 @@ SAMPLES = list(SAMPLE_TABLE)
 # Which gene finders this run produces output for. One is the ordinary case.
 PREDICTORS = list(config["predictors"]["active"])
 
-IMPLEMENTED_PREDICTORS = {"tiberius", "vipsania"}
+IMPLEMENTED_PREDICTORS = {"tiberius", "vipsania", "augustus"}
 _unimplemented = set(PREDICTORS) - IMPLEMENTED_PREDICTORS
 if _unimplemented:
     raise WorkflowError(
@@ -60,8 +60,12 @@ if _unimplemented:
 
 wildcard_constraints:
     # Keeps {predictor} from swallowing path separators or matching a sample
-    # name, now that two wildcards share the predict/ path space.
-    predictor = "|".join(sorted(config["predictors"])) .replace("active|", ""),
+    # name, now that several wildcards share the predict/ path space. Built
+    # from the implemented names, not from the keys of config["predictors"]:
+    # those also hold "active" and only hold a predictor at all once it has
+    # settings of its own, so a predictor with no settings silently stopped
+    # matching its own paths.
+    predictor = "|".join(sorted(IMPLEMENTED_PREDICTORS)),
     sample = r"[A-Za-z0-9_]+",
 
 
@@ -427,6 +431,10 @@ MEM_MODEL = {
     "compleasm_genome":  {"base_mb": 4000, "per_gb_mb": 0},
     "omark":          {"base_mb": 4000, "per_gb_mb": 0},
     "gffcompare":     {"base_mb": 1000, "per_gb_mb": 200},
+    # One chunk at a time, one process per chunk. AUGUSTUS holds the sequence
+    # and its own tables, not a neural network, so this is small and flat in
+    # the genome; PROVISIONAL until a run is benchmarked.
+    "augustus_chunk": {"base_mb": 2000, "per_gb_mb": 0},
 }
 
 
