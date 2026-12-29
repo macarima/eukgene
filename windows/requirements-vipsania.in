@@ -1,0 +1,11 @@
+# The versions in workflow/envs/vipsania.yaml, for native Windows. An environment
+# of its own, because Vipsania needs TensorFlow below 2.20 and Tiberius has 2.20.
+# setup.ps1 adds bricks2marble, hidten and vipsania with --no-deps: they ask for
+# tensorflow[and-cuda], which has no Windows packages.
+tensorflow==2.19.1
+pydantic==2.14.4
+wandb==0.32.0
+numpy
+h5py
+rich
+pyyaml
