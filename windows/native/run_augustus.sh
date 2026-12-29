@@ -74,7 +74,7 @@ cp -r config small
 grep -E '^/(Constant/dss_end|ExonModel/patpseudocount)[[:space:]]' \
   config/species/generic/generic_metapars.cfg > small/species/generic/generic_metapars.cfg
 PATH="$BIN:$PATH" PYTHONUTF8=1 "$PYTHON" "$SCRIPTS/train_augustus.py" --genes autoAug/traingenes.gff \
-  --genome autoAug/genome.fa --config small --out trained --rounds 1 2> trained.txt
+  --genome autoAug/genome.fa --config small --out trained --rounds 1 2>&1 | tr -d '\r' > trained.txt
 rm -r small
 $RUN "$BIN/augustus$X" --AUGUSTUS_CONFIG_PATH=trained --species=target worm.fa | clean > trained.gff
 

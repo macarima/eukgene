@@ -38,6 +38,10 @@ matrices, prokaryotes.
 ## Measured
 
 * Training on 392 fly genes takes less than a second.
+* Tuning on upstream's fly example, one round with 200 genes, judged on 98 genes
+  that took no part in it: complete genes found went from 53% to 63%, correct ones
+  among the predicted from 37% to 43% (exons 76% to 80% and 63% to 65%). It took
+  15 minutes on a cloud machine with four slow cores.
 * Prediction takes 75 to 95 seconds per Mb on one core, and about five times as
   long with hints from RNA-seq (one 0.1 Mb piece of the fly genome, on a slow
   cloud machine). `--cpus` does nothing on Windows, so the sequences or pieces of
