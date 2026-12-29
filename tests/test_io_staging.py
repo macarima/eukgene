@@ -68,3 +68,17 @@ def test_workdir_is_relative_so_it_can_live_on_linux():
     cfg = yaml.safe_load((ROOT / "config" / "config.yaml").read_text())
     assert not str(cfg["workdir"]).startswith("/mnt/")
     assert cfg["io"]["stage"] == "auto"
+
+
+def test_windows_line_ends_do_not_reach_the_predictors(tmp_path):
+    """Tiberius counts a carriage return as a base, so genes moved silently."""
+    import runpy
+    stage = runpy.run_path(str(
+        Path(__file__).parent.parent / "workflow/scripts/import_genome.py"))["stage"]
+    src, dst = tmp_path / "in.fa", tmp_path / "out.fa"
+    src.write_bytes(b">a\r\nACGT\r\nAC\r\n")
+    dst.hardlink_to(src)  # left by an earlier run
+    for mode in ("copy", "link"):
+        stage(src, dst, mode)
+        assert dst.read_bytes() == b">a\nACGT\nAC\n"
+    assert src.read_bytes() == b">a\r\nACGT\r\nAC\r\n"

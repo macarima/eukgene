@@ -1,6 +1,6 @@
 //! Reads a genome once: checks it, measures it and writes its .fai index.
-//! A gzipped file, or one with uneven lines that no index can describe, is
-//! rewritten as a plain FASTA first.
+//! A gzipped file, one with uneven lines that no index can describe, or one with
+//! Windows line ends, which Tiberius counts as bases, is rewritten first.
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Write};
@@ -17,7 +17,7 @@ pub struct Summary {
 
 pub struct Scan {
     pub summary: Summary,
-    fai: Option<String>, // None when the lines are uneven
+    fai: Option<String>, // None when the file has to be rewritten
     gzip: bool,
 }
 
@@ -57,6 +57,9 @@ pub fn scan(path: &Path) -> Result<Scan, String> {
         }
         offset += width;
         let text = line.trim_ascii_end();
+        if width > text.len() as u64 + 1 {
+            even = false; // \r or spaces at the end of the line
+        }
         if text.first() == Some(&b'>') {
             let name = String::from_utf8_lossy(&text[1..]).split_whitespace().next().unwrap_or("").to_string();
             if name.is_empty() {
@@ -201,10 +204,10 @@ mod tests {
 
     #[test]
     fn index_matches_samtools_layout() {
-        let (_d, p) = write(b">a first\r\nACGT\r\nAC\r\n>b\r\nNNNN\r\n");
+        let (_d, p) = write(b">a first\nACGT\nAC\n>b\nNNNN\n");
         let s = scan(&p).unwrap();
         assert_eq!(s.summary, Summary { bases: 10, sequences: 2, longest: 6 });
-        assert_eq!(s.fai.unwrap(), "a\t6\t10\t4\t6\nb\t4\t24\t4\t6\n");
+        assert_eq!(s.fai.unwrap(), "a\t6\t9\t4\t5\nb\t4\t20\t4\t5\n");
     }
 
     #[test]
@@ -220,6 +223,14 @@ mod tests {
             assert_eq!(summary.bases, 9);
             assert_eq!(std::fs::read(&out).unwrap(), b">a\nACACGTA\n>b\nGG\n");
         }
+    }
+
+    #[test]
+    fn windows_line_ends_are_removed() {
+        let (d, p) = write(b">a first\r\nACGT\r\nAC\r\n");
+        let (out, fai) = (d.path().join("o.fa"), d.path().join("o.fai"));
+        assert_eq!(prepare(&p, &out, &fai).unwrap().1.bases, 6);
+        assert_eq!(std::fs::read(&out).unwrap(), b">a first\nACGTAC\n");
     }
 
     #[test]

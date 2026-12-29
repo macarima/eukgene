@@ -128,6 +128,11 @@ try {
   makeReads(path.join(work, "yeast", "final.gff3"), fasta.replace(/^>.*$/m, "").replace(/\s/g, "").toUpperCase());
   await page.click("#nav-new");
   await page.fill("#name", "yeast_rna");
+  // This time saved with Windows line ends, which once shifted every gene.
+  fs.writeFileSync(path.join(work, "chr1.fa"), fasta.trim().replace(/\r?\n/g, "\r\n") + "\r\n");
+  await page.fill("#genome", path.join(work, "chr1.fa"));
+  await page.dispatchEvent("#genome", "change");
+  await page.waitForFunction(() => document.querySelector("#genome-info").textContent.includes("0.2 Mb"));
   await page.evaluate(([reads, proteins]) => { window.eukgene.addReads(reads); return window.eukgene.addProteins([proteins]); },
     [[path.join(work, "rna_2.fq.gz"), path.join(work, "rna_1.fq.gz")], path.join(work, "yeast", "proteins.fa")]);
   await page.selectOption("#threads", "1");
