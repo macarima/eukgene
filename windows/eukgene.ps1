@@ -13,6 +13,9 @@ $env:PYTHONUTF8 = '1'  # the default encoding of Korean Windows is not UTF-8
 # Not through --configfile: Snakemake would drop it when you pass your own.
 $env:TIBERIUS_HOME = [IO.File]::ReadAllText("$Dir\tiberius.txt")
 $env:VIPSANIA_CACHE = "$Dir\vipsania"  # its models, about 100 MB each
+# Python only knows the certificate authorities that this Windows has met before.
+# The server of the Vipsania models may not be among them. These come on top.
+if (-not $env:SSL_CERT_FILE) { $env:SSL_CERT_FILE = "$Dir\env\Lib\site-packages\certifi\cacert.pem"; $env:OPENSSL_WIN32_UTF8 = '1' }
 Set-Location -LiteralPath (Split-Path $PSScriptRoot)
 & "$Dir\env\Scripts\snakemake.exe" @args
 exit $LASTEXITCODE

@@ -214,6 +214,7 @@ function drawProgress(ended) {
   if (!progress || !shown) return;
   $("progress-title").textContent = t(busy === "run" ? "running" : "interrupted", shown.settings.name);
   $("progress-now").textContent = busy === "run" ? t("first_download") : ended ? t(ended) : "";
+  $("cause").textContent = ended === "failed" && progress.error ? progress.error : "";
   $("steps").replaceChildren(...progress.steps.map((s) => {
     const li = document.createElement("li");
     li.className = progress.state[s];

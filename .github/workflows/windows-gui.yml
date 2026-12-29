@@ -58,6 +58,11 @@ jobs:
         working-directory: gui/test
       - name: Install
         run: Start-Process -Wait (Get-Item installer\*.exe).FullName /S
+      - name: Forget the certificate authority of the Vipsania server, as a new PC would
+        run: |
+          $found = Get-ChildItem Cert:\LocalMachine\Root, Cert:\LocalMachine\AuthRoot, Cert:\CurrentUser\Root | Where-Object Subject -match 'HARICA|Hellenic'
+          $found | ForEach-Object { $_.Subject; if (Test-Path $_.PSPath) { Remove-Item $_.PSPath } }
+          if (Get-ChildItem Cert:\LocalMachine\Root, Cert:\CurrentUser\Root | Where-Object Subject -match 'HARICA|Hellenic') { throw 'still there' }
       - run: node gui/test/use.mjs
       - if: always()
         uses: actions/upload-artifact@v4

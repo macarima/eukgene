@@ -45,7 +45,7 @@ fn engine_stamp(app: &AppHandle) -> Answer<String> {
     use std::hash::{Hash, Hasher};
     #[allow(deprecated)] // unlike DefaultHasher, the same in every Rust version
     let mut hash = std::hash::SipHasher::new();
-    for name in ["windows/setup.ps1", "windows/requirements.txt", "config/fork.yaml"] {
+    for name in ["windows/setup.ps1", "windows/requirements.txt", "windows/requirements-vipsania.txt", "config/fork.yaml"] {
         let path = shipped(app, "pipeline")?.join(name);
         std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?.hash(&mut hash);
     }
@@ -148,6 +148,12 @@ fn snakemake(app: &AppHandle) -> Answer<Command> {
         .env("TIBERIUS_HOME", tiberius.trim())
         .env("VIPSANIA_CACHE", vipsania)
         .current_dir(shipped(app, "pipeline")?);
+    if cfg!(windows) && std::env::var_os("SSL_CERT_FILE").is_none() {
+        // Python only knows the certificate authorities that this Windows has met
+        // before, and the server of the Vipsania models may not be among them.
+        // These come on top; without the second one OpenSSL garbles the path.
+        command.env("SSL_CERT_FILE", engine.join("env/Lib/site-packages/certifi/cacert.pem")).env("OPENSSL_WIN32_UTF8", "1");
+    }
     Ok(command)
 }
 

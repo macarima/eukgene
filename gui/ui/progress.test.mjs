@@ -44,6 +44,14 @@ test("with RNA-seq the prediction ends after both predictors", () => {
   assert.equal(p.state.predict, "ok");
 });
 
+test("the first error message is the cause", () => {
+  const p = new Progress(true, false);
+  assert.equal(p.error, undefined);
+  for (const l of ["Traceback (most recent call last):", "ssl.SSLCertVerificationError: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed",
+    "RuntimeError: vipsania failed", "Error in rule predict_chunk:"]) p.line(l);
+  assert.match(p.error, /^ssl\.SSLCertVerificationError: /);
+});
+
 test("every language has the same texts", () => {
   assert.deepEqual(Object.keys(TEXT.ko), Object.keys(TEXT.en));
 });

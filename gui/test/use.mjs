@@ -16,7 +16,9 @@ if (!fasta.startsWith(">NC_001133")) throw new Error("no genome: " + fasta.slice
 fs.writeFileSync(path.join(work, "chr1.fa.gz"), zlib.gzipSync(fasta));
 
 const exe = path.join(process.env.LOCALAPPDATA, "Eukgene Studio", "eukgene-studio.exe");
-const app = spawn(exe, { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9222" }, stdio: "inherit" });
+// The engine too: many Windows user names, and so the default folder, are Korean.
+const engine = path.join(process.env.TEMP, "엔진");
+const app = spawn(exe, { env: { ...process.env, EUKGENE_DIR: engine, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9222" }, stdio: "inherit" });
 app.on("exit", (code) => console.log("the app ended with", code));
 let browser;
 for (let i = 0; !browser; i++) {
