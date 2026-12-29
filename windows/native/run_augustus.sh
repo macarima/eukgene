@@ -6,6 +6,8 @@
 #   run_augustus.sh BIN AUGUSTUS_SOURCE OUT
 set -euo pipefail
 BIN=$(cd "$1" && pwd) SRC=$(cd "$2" && pwd)
+SCRIPTS=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../workflow/scripts" && pwd)
+PYTHON=$(command -v python3 || command -v python)
 mkdir -p "$3"; cd "$3"
 RUN=${RUN:-}; X=; [ ! -f "$BIN/augustus.exe" ] || X=.exe
 # 0/0 is printed as -nan by Linux and nan by Windows.
@@ -64,6 +66,18 @@ done
 run etraining --species=newworm --/ExonModel/minPatSum=300 $out autoAug/traingenes.gb > /dev/null
 run augustus --species=newworm --/ExonModel/minPatSum=300 $in autoAug/traingenes.gb | clean > optimise.gff
 wait
+
+# The same without Perl or a shell, as the pipeline does it. Tuning tries only a
+# few settings here: all of them would take many minutes.
+echo "train_augustus.py"
+cp -r config small
+grep -E '^/(Constant/dss_end|ExonModel/patpseudocount)[[:space:]]' \
+  config/species/generic/generic_metapars.cfg > small/species/generic/generic_metapars.cfg
+PATH="$BIN:$PATH" PYTHONUTF8=1 "$PYTHON" "$SCRIPTS/train_augustus.py" --genes autoAug/traingenes.gff \
+  --genome autoAug/genome.fa --config small --out trained --rounds 1 2> trained.txt
+rm -r small
+$RUN "$BIN/augustus$X" --AUGUSTUS_CONFIG_PATH=trained --species=target worm.fa | clean > trained.gff
+
 ls config/species/newworm/exon-tmp1.pbl > /dev/null
 
 for f in *.gff; do grep -q $'\tCDS\t' "$f" || { echo "$f has no gene" >&2; exit 1; }; done

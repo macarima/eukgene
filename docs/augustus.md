@@ -1,24 +1,39 @@
-# AUGUSTUS: what training a new species needs
+# AUGUSTUS: training a new species
 
-Checked on 2026-12-29 with AUGUSTUS 3.6.0. Nothing here is part of the pipeline.
+Checked on 2026-12-30 with AUGUSTUS 3.6.0. The pipeline does not use it yet.
 The two programs run natively on Windows (`windows/native/README.md`). Upstream's
 training steps around them are Perl scripts that also call `cp`, `cat`, `rm` and
 `nice`, so they do not run on a Windows PC as it comes.
+`workflow/scripts/train_augustus.py` does the needed part of them:
 
-| Step | Upstream script | What it does | To replace it |
-|---|---|---|---|
-| Training genes | `autoAugTrain.pl` and others | complete genes with their coding exons, without near-duplicates | ours to design, from RNA-seq; `workflow/scripts/transcript_orfs.py` already finds the reading frames |
-| GenBank file | `gff2gbSmallDNA.pl` (605 lines) | cuts each gene with its flanks out of the genome and writes one record per region | a small writer |
-| Species folder | `new_species.pl` (194) | copies the `generic` files under the new name | a few lines, done in `windows/native/run_augustus.sh` |
-| Bad genes | `filterGenes.pl` (39) | drops the genes that `etraining` complains about | a few lines |
-| Test set | `randomSplit.pl` (82) | sets some genes aside to measure accuracy | a few lines |
-| Training | none, `etraining` itself | writes the exon, intron and intergenic parameters | nothing |
-| Stop codons | inside `autoAugTrain.pl` | copies the stop codon frequencies that `etraining` prints into the species settings | a few lines |
-| Tuning | `optimize_augustus.pl` (2275) | changes 28 settings one at a time, each time training and predicting by cross-validation, and keeps what helps | the largest piece; its comparative and transition-matrix modes are not needed |
+```
+python workflow/scripts/train_augustus.py --genes GFF3 --genome FASTA --out FOLDER
+                                          [--neighbours GFF3] [--threads N] [--rounds N]
+augustus --AUGUSTUS_CONFIG_PATH=FOLDER --species=target piece.fa
+```
 
-Only the tuning is slow, and it can be left out: `autoAug.pl --opt=0` does the
-same upstream. The author of `retraining.html` had not tried it
-with fewer than 200 genes, and says that many of them need introns.
+* `--genes`: the CDS lines are read and grouped by `Parent` (or `transcript_id`).
+  Incomplete genes and all but one of overlapping ones are left out. Choosing
+  trustworthy genes and removing near-duplicates is up to the caller.
+* `--neighbours`: other likely genes. The sequence cut out around a training gene
+  stops halfway to the next one, so their exons are not learnt as intergenic.
+* `--rounds`: rounds of tuning. 0, the default, trains without it.
+* `FOLDER/training.json`: the number of genes used and left out, the settings that
+  were changed, and the accuracy on a fifth of the genes (200 at most) that took
+  part in neither training nor tuning. The parameters delivered are then trained
+  on all genes. Fewer than 50 genes is an error, fewer than 200 a warning.
+
+| Step | Upstream script | Here |
+|---|---|---|
+| GenBank file | `gff2gbSmallDNA.pl` | same records on upstream's worm example, apart from which transcript of a gene is taken |
+| Species folder | `new_species.pl` | same files, and the same trained parameters from the same genes |
+| Bad genes | `filterGenes.pl` | same: what `etraining` complains about |
+| Test set | `randomSplit.pl` | the same genes in every run |
+| Stop codons | inside `autoAugTrain.pl` | as upstream, but a codon that was not seen keeps a small frequency, because AUGUSTUS takes 0 to mean an amino acid |
+| Tuning | `optimize_augustus.pl` | the same 28 settings and ranges, 8-fold cross-validation, one setting at a time. The score leaves out the distance to transcript ends. At most 200 genes, and it stops when a round changes nothing |
+
+Not ported: untranslated regions, `--CRF=1`, comparative prediction, transition
+matrices, prokaryotes.
 
 ## Measured
 

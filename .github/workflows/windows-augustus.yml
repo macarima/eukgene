@@ -4,7 +4,7 @@
 name: Windows AUGUSTUS
 on:
   push:
-    paths: ["windows/native/*augustus*", "windows/native/build.sh", "windows/native/shim/*augustus*", "windows/native/shim/*rand*", "windows/native/shim/eukgene_win.c", ".github/workflows/windows-augustus.yml"]
+    paths: ["windows/native/*augustus*", "windows/native/build.sh", "windows/native/shim/*augustus*", "windows/native/shim/*rand*", "windows/native/shim/eukgene_win.c", "workflow/scripts/train_augustus.py", "workflow/scripts/transcript_orfs.py", ".github/workflows/windows-augustus.yml"]
   workflow_dispatch:
 permissions:
   contents: read
