@@ -132,6 +132,50 @@ def test_clusters_follow_overlap_and_strand(tmp_path):
     assert len(set(clusters.values())) == 3                      # +100-600, -100-400, +900
 
 
+def test_a_gene_inside_anothers_intron_is_not_a_rival(tmp_path):
+    """The bug the *Drosophila* run found: nested genes shared a locus.
+
+    `cluster()` groups by the span from the first exon to the last, so a gene
+    that sits inside another gene's intron lands in the same locus and the
+    selector keeps one of the two. They never shared a coding base, so there
+    was nothing to choose between.
+    """
+    outer = gene("c1", "a.t1", "+", [(100, 200), (5000, 5200)])
+    inner = gene("c1", "b.t1", "+", [(2000, 2300)])
+    pool = core.build_pool([("tiberius",
+                             write_gff3(tmp_path / "a.gff3", outer + inner))])
+    for i, structure in enumerate(core.cluster(pool)):
+        structure["p"], structure["_ix"] = 0.9, i
+        structure["keep"] = structure["segs"][0][0] == 100
+        structure["rank"] = 1
+    assert len({s["cluster"] for s in pool}) == 1, "the span groups them"
+
+    core.keep_disjoint(pool, t_locus=0.02)
+    kept = {s["segs"][0][0] for s in pool if s["keep"]}
+    assert kept == {100, 2000}, "the nested gene has to come back"
+    assert len({s["cluster"] for s in pool}) == 2, "as a gene of its own"
+
+
+def test_a_split_out_gene_still_has_to_pass_the_threshold(tmp_path):
+    """Splitting the locus is the whole fix; the cut stays where it was.
+
+    A model that overlaps nothing kept is judged by the same `t_locus` as any
+    other locus, so an unsupported one does not get in through the back door.
+    """
+    rows = (gene("c1", "a.t1", "+", [(100, 200), (5000, 5200)])
+            + gene("c1", "b.t1", "+", [(2000, 2300)]))
+    pool = core.build_pool([("tiberius", write_gff3(tmp_path / "a.gff3", rows))])
+    for i, structure in enumerate(core.cluster(pool)):
+        structure["p"] = 0.9 if structure["segs"][0][0] == 100 else 0.01
+        structure["_ix"], structure["keep"] = i, structure["segs"][0][0] == 100
+        structure["rank"] = 1
+
+    core.keep_disjoint(pool, t_locus=0.02)
+    assert {s["segs"][0][0] for s in pool if s["keep"]} == {100}
+    rejected, = [s for s in pool if not s["keep"]]
+    assert rejected["why"] == "split_locus_below_threshold"
+
+
 @pytest.mark.parametrize("tools,exons,length,tier", [
     ({"tiberius", "vipsania", "td2"}, 2, 300, 10),
     ({"tiberius", "td2"}, 2, 300, 9),

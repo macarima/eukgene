@@ -331,6 +331,53 @@ alone scored higher on both F1 measures. The transcript-F1 gain grows with
 genome size across these three, which is one organism per point and not a
 trend to lean on.
 
+## Genes a locus swallowed: nested genes
+
+A *Drosophila* chromosome 2 run (48.8 Mb, on a Windows desktop) found the
+selector deleting genes the prediction had right: **326 Tiberius models
+dropped, 293 of them overlapping a real gene.**
+
+The cause is not the selector. `cluster()` groups candidates by the span from
+the first CDS exon to the last, introns included, so a gene that sits inside
+another gene's intron lands in the same locus -- and the selector keeps one
+model per locus. The two models never shared a single coding base. There was
+nothing to choose between them, and nothing in the code noticed.
+
+The three genomes above barely show it. *Drosophila* does, because nested genes
+are common there; and 48.8 Mb of one chromosome is still a small genome, so
+size is not what hid it.
+
+### The fix, and what it is not
+
+One rule: **candidates whose CDS do not overlap are not held in one locus.** A
+model that shares no coding base with a kept model becomes a locus of its own,
+on the same contig and strand, and is then judged by the same `t_locus` as any
+other locus. The threshold did not move, and nothing was added on top.
+
+Measured by re-running only the combine step, before and after, on the same
+candidate pool:
+
+| | genes | exon F1 | transcript F1 | exact matches |
+|---|---|---|---|---|
+| *Tilletiopsis* (fungus) before | 6,434 | 86.4 | 68.8 | 4,643 |
+| *Tilletiopsis* after | 6,436 | 86.5 | 68.9 | 4,644 |
+| *Phaeodactylum* (diatom) before | 11,457 | 56.0 | 59.7 | 6,603 |
+| *Phaeodactylum* after | 11,548 | 55.9 | 59.5 | 6,610 |
+| *Arabidopsis* chr1+2 before | 10,393 | 89.4 | 70.7 | 9,683 |
+| *Arabidopsis* after | 10,450 | 89.6 | 70.9 | 9,711 |
+
+So on genomes with few nested genes it changes almost nothing (the fungus
+splits two loci), and where there are more it recovers genes: 57 on
+*Arabidopsis*, 91 on the diatom. On the diatom exon F1 drops 0.1 while exact
+matches rise by 7 -- precision falls as the gene count rises.
+
+**On *Drosophila* this does not get back to Tiberius alone.** Exon F1 goes
+85.8 -> 87.4 against Tiberius's 88.3, while exactly matched transcripts go
+4,720 -> 4,817 against Tiberius's 4,513. A rule that scored higher there was
+tried and dropped: it was chosen by looking at the *Drosophila* numbers, which
+is how a rule gets fitted to one genome. This one is here because grouping
+genes that share no coding base is wrong on its own terms.
+
 ## What is still to measure
 
 * **A genome above 100 Mb.** All three are small. Vipsania's cost is linear in
