@@ -44,6 +44,12 @@ test("with RNA-seq the prediction ends after both predictors", () => {
   assert.equal(p.state.predict, "ok");
 });
 
+test("without Tiberius the prediction ends after Vipsania", () => {
+  const p = new Progress(true, false, false, false);
+  p.line("Finished jobid: 6 (Rule: predict_gather)");
+  assert.equal(p.state.predict, "ok");
+});
+
 test("the first error message is the cause", () => {
   const p = new Progress(true, false);
   assert.equal(p.error, undefined);

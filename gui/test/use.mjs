@@ -102,7 +102,7 @@ try {
   await page.fill("#genome", path.join(work, "chr1.fa.gz"));
   await page.dispatchEvent("#genome", "change");
   await page.waitForFunction(() => document.querySelector("#genome-info").textContent.includes("0.2 Mb"));
-  await page.selectOption("#model", "fungi");
+  await page.selectOption("#group", "fungi");
   await page.fill("#name", "yeast");
   await page.fill("#output", work);
   await picture("2-new");
@@ -127,8 +127,8 @@ try {
   // Again with evidence: reads and proteins made from the genes just found.
   makeReads(path.join(work, "yeast", "final.gff3"), fasta.replace(/^>.*$/m, "").replace(/\s/g, "").toUpperCase());
   await page.click("#nav-new");
-  if (await page.inputValue("#genome") || await page.inputValue("#model")) throw new Error("the last analysis is still in the form");
-  await page.selectOption("#model", "fungi");
+  if (await page.inputValue("#genome") || await page.inputValue("#group")) throw new Error("the last analysis is still in the form");
+  await page.selectOption("#group", "fungi");
   await page.fill("#name", "yeast_rna");
   // This time saved with Windows line ends, which once shifted every gene.
   fs.writeFileSync(path.join(work, "chr1.fa"), fasta.trim().replace(/\r?\n/g, "\r\n") + "\r\n");
@@ -155,6 +155,28 @@ try {
   if (!summary.rnaseq || !(summary.support.full + summary.support.single_exon > 30)) throw new Error("the reads were not used");
   const cited = fs.readFileSync(path.join(work, "yeast_rna", "citations.bib"), "utf8").toLowerCase();
   for (const tool of ["vipsania", "diamond"]) if (!cited.includes(tool)) throw new Error(tool + " did not run");
+
+  // A group without a Tiberius model: only Vipsania, and only with reads.
+  await page.click("#nav-new");
+  await page.fill("#genome", path.join(work, "chr1.fa"));
+  await page.dispatchEvent("#genome", "change");
+  await page.waitForFunction(() => document.querySelector("#genome-info").textContent.includes("0.2 Mb"));
+  await page.selectOption("#group", "nematoda");
+  if (await page.inputValue("#model") || !await page.isVisible("#needs-reads")) throw new Error("Tiberius is not off for nematodes");
+  await page.selectOption("#vipsania", "Fungi");
+  await page.fill("#name", "yeast_alone");
+  await page.evaluate((reads) => window.eukgene.addReads(reads), [path.join(work, "rna_1.fq.gz"), path.join(work, "rna_2.fq.gz")]);
+  if (await page.isVisible("#needs-reads")) throw new Error("still asks for reads");
+  await page.selectOption("#threads", "");
+  await page.click("#start");
+  await page.waitForSelector("#progress:not([hidden])", minutes(1));
+  await page.waitForSelector("#result:not([hidden]), #resume-options:not([hidden])", minutes(40));
+  if (await page.isVisible("#resume")) throw new Error("the run without Tiberius failed");
+  await page.waitForTimeout(5000);
+  await picture("7-without-tiberius");
+  await checkResult("yeast_alone");
+  if (fs.existsSync(path.join(work, "yeast_alone", "work", "yeast_alone", "predict", "tiberius"))) throw new Error("Tiberius ran");
+  console.log(fs.readFileSync(path.join(work, "yeast_alone", "work", "yeast_alone", "combine_summary.json"), "utf8"));
 } catch (e) {
   await picture("failed").catch(() => {});
   console.log(await page.evaluate(() => document.querySelector("#setup-log").textContent.slice(-3000) + "\n----\n" + document.querySelector("#log").textContent.slice(-6000)));

@@ -36,10 +36,23 @@
     <p id="genome-info" class="hint" data-t="genome_hint" role="status"></p>
   </div>
   <div class="field">
-    <label for="model" data-t="group"></label>
-    <select id="model" required></select>
-    <p class="hint" data-t="group_hint"></p>
+    <label for="group" data-t="group"></label>
+    <select id="group" required></select>
   </div>
+  <fieldset id="models" hidden>
+    <legend data-t="models"></legend>
+    <p class="hint" data-t="models_hint"></p>
+    <div class="field">
+      <label for="model" data-t="tiberius"></label>
+      <select id="model"></select>
+      <p id="needs-reads" class="hint warn" data-t="needs_reads" hidden></p>
+    </div>
+    <div class="field">
+      <label for="vipsania" data-t="vipsania"></label>
+      <select id="vipsania"></select>
+      <p class="hint" data-t="vipsania_hint"></p>
+    </div>
+  </fieldset>
   <fieldset>
     <legend data-t="rna"></legend>
     <p class="hint" data-t="rna_hint"></p>

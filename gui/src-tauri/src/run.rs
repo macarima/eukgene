@@ -10,7 +10,11 @@ pub struct Settings {
     pub name: String,
     pub output: PathBuf,
     pub genome: PathBuf,
+    /// Of Tiberius; empty to leave Tiberius out.
     pub model: String,
+    /// Of Vipsania, which runs only with reads.
+    #[serde(default)]
+    pub vipsania: String,
     #[serde(default)]
     pub reads: Vec<PathBuf>,
     #[serde(default)]
@@ -27,7 +31,11 @@ impl Settings {
     }
 
     pub fn predictors(&self) -> &'static [&'static str] {
-        if self.reads.is_empty() { &["tiberius"] } else { &["tiberius", "vipsania"] }
+        match (self.model.is_empty(), self.reads.is_empty()) {
+            (false, true) => &["tiberius"],
+            (false, false) => &["tiberius", "vipsania"],
+            (true, _) => &["vipsania"],
+        }
     }
 
     pub fn uses_proteins(&self) -> bool {
@@ -41,6 +49,10 @@ impl Settings {
         }
         if !self.output.is_absolute() || !self.output.is_dir() {
             return Err("output".into());
+        }
+        // Vipsania alone was only measured together with reads.
+        if self.reads.is_empty() && self.model.is_empty() {
+            return Err("needs_reads".into());
         }
         if self.paired && self.reads.len() % 2 != 0 {
             return Err("pairs".into());
@@ -60,19 +72,6 @@ pub fn posix(path: &Path) -> String {
 
 pub fn target(s: &Settings) -> String {
     format!("{}/work/{}/exported.txt", posix(&s.dir()), s.name)
-}
-
-/// Vipsania's own name for the group of a Tiberius model.
-fn vipsania_group(model: &str) -> &'static str {
-    match model {
-        "fungi" => "Fungi",
-        "insecta" => "Insecta",
-        "mammalia_nosofttmasking_v2" | "vertebrates" => "Vertebrata",
-        "angiosperms" => "Streptophyta",
-        "chlorophyta" => "Chlorophyta",
-        "diatoms" => "Stramenopiles",
-        _ => "Other",
-    }
 }
 
 /// Writes samples.tsv and config.yaml. JSON is valid YAML and needs no quoting rules.
@@ -96,7 +95,7 @@ pub fn write_config(s: &Settings, genome: &Path, bases: u64) -> std::io::Result<
         "hardware": {"gpu": false},
         "evaluate": off,
         // RNA-seq changes the genes only when the combine step is on, and that step needs Vipsania's prediction too.
-        "predictors": {"active": s.predictors(), "vipsania": {"model": vipsania_group(&s.model)}},
+        "predictors": {"active": s.predictors(), "vipsania": {"model": s.vipsania}},
         // Proteins only act on candidates that RNA-seq brings. DIAMOND is GPL-3, so it runs only when it has a use.
         "combine": {"enabled": !s.reads.is_empty(), "protein_evidence": if s.uses_proteins() { "diamond" } else { "none" }},
         "rna": {"read_type": if s.long_reads { "long" } else { "short" }, "paired": s.paired},
@@ -168,7 +167,7 @@ mod tests {
     use super::*;
 
     fn settings(output: &Path) -> Settings {
-        Settings { name: "yeast_1".into(), output: output.into(), genome: "g.fa".into(), model: "fungi".into(),
+        Settings { name: "yeast_1".into(), output: output.into(), genome: "g.fa".into(), model: "fungi".into(), vipsania: "Fungi".into(),
                    reads: vec![], long_reads: false, paired: false, proteins: vec![] }
     }
 
@@ -199,7 +198,14 @@ mod tests {
         assert_eq!(c["combine"]["protein_evidence"], "diamond");
         assert_eq!(c["combine"]["enabled"], true);
         assert_eq!(c["predictors"]["active"], json!(["tiberius", "vipsania"]));
+        assert_eq!(c["predictors"]["vipsania"]["model"], "Fungi");
+        (s.model, s.vipsania) = (String::new(), "Nematoda".into());
+        write_config(&s, Path::new("/x/g.fa"), 1_500_000).unwrap();
+        let c: serde_json::Value = serde_json::from_slice(&std::fs::read(s.dir().join("config.yaml")).unwrap()).unwrap();
+        assert_eq!(c["predictors"], json!({"active": ["vipsania"], "vipsania": {"model": "Nematoda"}}));
         s.reads.clear();
+        assert_eq!(s.check().unwrap_err(), "needs_reads");
+        s.model = "fungi".into();
         assert_eq!(s.predictors(), ["tiberius"]);
         assert!(!s.uses_proteins());
     }

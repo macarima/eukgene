@@ -3,7 +3,19 @@ import { Progress } from "./progress.js";
 
 const { core: { invoke }, event: { listen }, dialog, window: win } = window.__TAURI__;
 const $ = (id) => document.getElementById(id);
-const MODELS = ["fungi", "insecta", "mammalia_nosofttmasking_v2", "vertebrates", "angiosperms", "chlorophyta", "diatoms"];
+// Each group with the Tiberius and the Vipsania model that fit it. Without a
+// fitting Tiberius model it starts switched off: a wrong one adds wrong genes.
+const GROUPS = {
+  fungi: ["fungi", "Fungi"], insecta: ["insecta", "Insecta"], arthropoda: ["", "Arthropoda"], nematoda: ["", "Nematoda"], spiralia: ["", "Spiralia"],
+  mammalia: ["mammalia_nosofttmasking_v2", "Vertebrata"], vertebrates: ["vertebrates", "Vertebrata"], tunicata: ["", "Tunicata"],
+  echinodermata: ["", "Echinodermata"], cnidaria: ["", "Cnidaria"], porifera: ["", "Porifera"],
+  angiosperms: ["angiosperms", "Streptophyta"], streptophyta: ["", "Streptophyta"], chlorophyta: ["chlorophyta", "Chlorophyta"], rhodophyta: ["", "Rhodophyta"],
+  diatoms: ["diatoms", "Stramenopiles"], stramenopiles: ["", "Stramenopiles"], alveolata: ["", "Alveolata"], amoebozoa: ["", "Amoebozoa"], discoba: ["", "Discoba"],
+  other: ["", "Other"],
+};
+const TIBERIUS = Object.keys(GROUPS).filter((g) => GROUPS[g][0]);
+// Three of its models are for more than one group here.
+const VIPSANIA = { ...Object.fromEntries(Object.entries(GROUPS).map(([g, [, m]]) => [m, "g_" + g])), Vertebrata: "v_Vertebrata", Streptophyta: "v_Streptophyta", Stramenopiles: "v_Stramenopiles" };
 const base = (path) => path.split(/[\\/]/).pop();
 
 let lang = localStorage.lang || (navigator.language.startsWith("ko") ? "ko" : "en");
@@ -24,12 +36,17 @@ function show(id) {
   fail();
 }
 
+function options(id, list) {
+  const value = $(id).value;
+  $(id).replaceChildren(...list.map(([v, text]) => new Option(text, v)));
+  $(id).value = value;
+}
 function translate() {
   document.documentElement.lang = $("lang").value = lang;
   for (const e of document.querySelectorAll("[data-t]")) e.textContent = t(e.dataset.t);
-  const model = $("model").value;
-  $("model").replaceChildren(new Option(t("choose"), ""), ...MODELS.map((m) => new Option(t(m), m)));
-  $("model").value = model;
+  options("group", [["", t("choose")], ...Object.keys(GROUPS).map((g) => [g, t("g_" + g)])]);
+  options("model", [["", t("off")], ...TIBERIUS.map((g) => [GROUPS[g][0], t("g_" + g)])]);
+  options("vipsania", Object.entries(VIPSANIA).map(([m, text]) => [m, t(text)]));
   drawThreads();
   $("setup-memory").textContent = t("setup_memory", number(info.memory_mb / 1024));
   if (busy === "install") $("setup-now").textContent = t("installing");
@@ -96,6 +113,18 @@ async function scan() {
   }
 }
 $("genome").onchange = scan;
+$("group").onchange = () => {
+  const group = GROUPS[$("group").value];
+  $("models").hidden = !group;
+  if (group) [$("model").value, $("vipsania").value] = group;
+  checkModel();
+};
+$("model").onchange = checkModel;
+function checkModel() {
+  const missing = !$("models").hidden && !$("model").value && !reads.length;
+  $("needs-reads").hidden = !missing;
+  $("model").setCustomValidity(missing ? t("needs_reads") : "");
+}
 $("name").oninput = () => { named = $("name").value !== ""; };
 $("genome-pick").onclick = async () => {
   const path = await dialog.open({ filters: [{ name: "FASTA", extensions: ["fa", "fasta", "fna", "fas", "gz"] }, { name: "*", extensions: ["*"] }] });
@@ -145,6 +174,7 @@ function drawFiles(id, files, remove) {
 function drawReads() {
   drawFiles("reads", reads, (path) => { reads = reads.filter((r) => r !== path); drawReads(); });
   $("reads-options").hidden = !reads.length;
+  checkModel();
   $("proteins-alone").hidden = !proteins.length || reads.length > 0;
   const odd = reads.length % 2 === 1;
   $("pairs").className = odd ? "hint warn" : "hint";
@@ -178,6 +208,7 @@ $("new").onsubmit = (event) => {
   localStorage.output = output;
   start({
     name: $("name").value.trim(), output, genome: $("genome").value.trim(), model: $("model").value,
+    vipsania: reads.length ? $("vipsania").value : "",
     reads, long_reads: kind() === "long", paired: reads.length > 0 && kind() === "paired", proteins,
   });
 };
@@ -186,7 +217,8 @@ $("new").onsubmit = (event) => {
 function clearForm() {
   $("new").reset();
   $("output").value = localStorage.output;
-  $("model").value = "";
+  $("group").value = "";
+  $("models").hidden = true;
   reads = [];
   proteins = [];
   named = false;
@@ -206,7 +238,7 @@ async function start(settings) {
   $("start").disabled = true;
   $("start").textContent = t("preparing");
   // Before the call: its first lines can arrive before it returns.
-  progress = new Progress(settings.reads.length > 0, settings.long_reads, settings.proteins.length > 0);
+  progress = new Progress(settings.reads.length > 0, settings.long_reads, settings.proteins.length > 0, settings.model !== "");
   shown = { settings };
   parts = null;
   began = Date.now();
@@ -263,7 +295,7 @@ async function openAnalysis(dir) {
     drawResult();
     drawBrowser();
   } else {
-    progress = new Progress(found.settings.reads.length > 0, found.settings.long_reads, found.settings.proteins.length > 0);
+    progress = new Progress(found.settings.reads.length > 0, found.settings.long_reads, found.settings.proteins.length > 0, found.settings.model !== "");
     parts = await invoke("chunks");
     $("log").textContent = $("elapsed").textContent = "";
     show("progress");

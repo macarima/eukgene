@@ -8,11 +8,11 @@ const STEP_OF = {
 const LAST = { import_genome: "import", rna_align: "align", rna_assemble: "assemble", combine: "combine", export_results: "export" };
 
 export class Progress {
-  constructor(reads, longReads, proteins) {
+  constructor(reads, longReads, proteins, tiberius = true) {
     this.steps = ["import", ...(reads ? [...(longReads ? [] : ["trim"]), "align", "assemble"] : []), "predict", ...(proteins && reads ? ["protein"] : []), "combine", "export"];
     this.state = Object.fromEntries(this.steps.map((s) => [s, "wait"]));
     this.predicting = 0;
-    this.predictors = reads ? 2 : 1; // RNA-seq adds a second one
+    this.predictors = Number(tiberius) + Number(reads); // Vipsania comes with RNA-seq
   }
   line(text) {
     // The first one is the cause: what follows only reports that a step failed.
