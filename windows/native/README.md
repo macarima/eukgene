@@ -47,6 +47,25 @@ The approach follows the author's BUSCO Studio and Assembly Studio ports.
 `shim/fastp_port.*` and `shim/fastp.patch` are copied from Assembly Studio, which
 is GPLv3; its author allowed their use here under MIT. Nothing else is copied.
 
+## AUGUSTUS
+
+`build.sh augustus` builds `augustus` and `etraining` 3.6.0 from the upstream
+release. The pipeline does not use them yet, so they are not built by default.
+`run_augustus.sh` trains two new species and predicts genes, and
+`.github/workflows/windows-augustus.yml` compares the result with Linux on real
+Windows, byte for byte and including the trained parameters. What training needs
+besides these programs is in [docs/augustus.md](../../docs/augustus.md).
+
+* It needs no library: comparative prediction, gzipped input and databases are
+  switched off with upstream's own options.
+* `config/profile/default.qij` is a symlink upstream. Copy the file itself when
+  packing for Windows.
+* `shim/augustus.patch` finds the program's own folder and tests folders the way
+  Windows accepts.
+* It estimates probabilities from random samples, so its output depends on
+  `rand()`. `shim/glibc_rand.h` gives the numbers that Linux gives.
+* `--cpus` does nothing. Run one process per sequence instead.
+
 ## Limits
 
 * samtools and StringTie are built without bzip2, LZMA and curl: BAM and SAM

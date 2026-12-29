@@ -28,6 +28,7 @@ declare -A REPO=(
   [libdeflate]="ebiggers/libdeflate d168ceba9e89e6db03f463dfb0b05e1cf5dd2cf3"
   [highway]="google/highway 2607d3b5b0113992fe84d3848859eae13b3b52c1"
   [Red]="BioinformaticsToolsmith/Red 8fce7b1b7ac724ad92d723318008e06f984f20d7"
+  [augustus]="Gaius-Augustus/Augustus ed9e443d3de87d17715a2edad19de4a39ad4e097"   # v3.6.0
   [diamond]="bbuchfink/diamond 59dab9c4b2393f7657d0480f36d8f205f5d8cfac"   # v2.2.9
 )
 
@@ -223,8 +224,23 @@ build_diamond() {
   cp "$O/diamond/diamond.exe" "$B/diamond.exe"
 }
 
+# Prediction and training for one genome at a time. Without comparative
+# prediction, gzipped input and databases it needs no library at all.
+# --cpus does nothing on Windows: upstream uses fork() for it and leaves it out.
+AUG_OPTIONS="ZIPINPUT=false COMPGENEPRED=false SQLITE=false MYSQL=false"
+build_augustus() {
+  fetch augustus; cd "$S/augustus"
+  git checkout -q .; git apply "$H/shim/augustus.patch"
+  sed -i '/^\tcp -f /d' src/Makefile  # they look for a name without .exe
+  rm -f src/*.exe
+  make -s $J -C src CXX=$CXX $AUG_OPTIONS OPT="-O3 -w $DEF -include $H/shim/glibc_rand.h" \
+    LDLIBS="$SHIM $LD" augustus etraining
+  cp src/augustus.exe src/etraining.exe "$B/"
+}
+
 # Red is built only when it is named. Its repository states no licence, and what
-# this builds is uploaded, which would be distributing it.
+# this builds is uploaded, which would be distributing it. AUGUSTUS is built only
+# when it is named because the pipeline does not use it yet.
 for t in ${*:-minimap2 miniprot samtools stringtie gffcompare gffread fastp diamond}; do
   echo "== $t"; (build_"$t")
 done

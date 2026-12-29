@@ -27,6 +27,7 @@ Keep the two in step: a tool added to an env file belongs here and there.
 | OMArk | LGPL-3.0 | consistency and overprediction | evaluation only |
 | DIAMOND | GPL-3.0 | protein homology for the combine step, as a separate program | yes, in the app |
 | Red | none stated in its repository | de novo repeat masking | **not in the app**, see below |
+| AUGUSTUS 3.6.0 | Artistic-1.0 | nothing yet; a Windows build is tested in CI | no, see below |
 | igv.js | MIT | result viewing in the GUI (stage 4) | yes |
 
 ## Obligations this creates
@@ -42,6 +43,17 @@ Keep the two in step: a tool added to an env file belongs here and there.
   Every release that contains `diamond.exe` must also carry, at the same place:
   * the GPL-3 text (`licenses/DIAMOND-GPL-3.0.txt`, shipped in the installer),
   * the source it was built from, with our patches and build scripts.
+* **Artistic-1.0 (AUGUSTUS)** — not shipped yet. It permits shipping a modified
+  build inside a larger program, also a sold one, if we (sections 3 to 5)
+  * mark every changed source file and make the changes freely available:
+    `windows/native/shim/augustus.patch` carries the notices,
+  * ship the source of the version we built, with our changes, beside the
+    release, as for DIAMOND,
+  * include its licence text, and do not present AUGUSTUS as our own product.
+
+  It runs as a separate program, so our code stays MIT. The species parameters
+  in its `config/` folder have no separate licence and are treated the same.
+  Predictions and the parameters a user trains belong to the user (section 6).
 * **Red** — its repository has no licence file and no licence notice in the
   sources (checked 2026-12-28 at the pinned commit), so we have no permission to
   redistribute it. The app does not offer masking and leaves `Red.exe` out. Ask
