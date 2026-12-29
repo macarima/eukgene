@@ -16,7 +16,9 @@ if (!fasta.startsWith(">NC_001133")) throw new Error("no genome: " + fasta.slice
 fs.writeFileSync(path.join(work, "chr1.fa.gz"), zlib.gzipSync(fasta));
 
 const exe = path.join(process.env.LOCALAPPDATA, "Eukgene Studio", "eukgene-studio.exe");
-const app = spawn(exe, { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9222" }, stdio: "inherit" });
+// The engine too: many Windows user names, and so the default folder, are Korean.
+const engine = path.join(process.env.TEMP, "엔진");
+const app = spawn(exe, { env: { ...process.env, EUKGENE_DIR: engine, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9222" }, stdio: "inherit" });
 app.on("exit", (code) => console.log("the app ended with", code));
 let browser;
 for (let i = 0; !browser; i++) {
@@ -126,6 +128,11 @@ try {
   makeReads(path.join(work, "yeast", "final.gff3"), fasta.replace(/^>.*$/m, "").replace(/\s/g, "").toUpperCase());
   await page.click("#nav-new");
   await page.fill("#name", "yeast_rna");
+  // This time saved with Windows line ends, which once shifted every gene.
+  fs.writeFileSync(path.join(work, "chr1.fa"), fasta.trim().replace(/\r?\n/g, "\r\n") + "\r\n");
+  await page.fill("#genome", path.join(work, "chr1.fa"));
+  await page.dispatchEvent("#genome", "change");
+  await page.waitForFunction(() => document.querySelector("#genome-info").textContent.includes("0.2 Mb"));
   await page.evaluate(([reads, proteins]) => { window.eukgene.addReads(reads); return window.eukgene.addProteins([proteins]); },
     [[path.join(work, "rna_2.fq.gz"), path.join(work, "rna_1.fq.gz")], path.join(work, "yeast", "proteins.fa")]);
   await page.selectOption("#threads", "1");

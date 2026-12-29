@@ -401,3 +401,39 @@ def test_build_command_does_no_file_io(tmp_path):
     cmd = pc.build_command("/nonexistent/genome.fa", "/nonexistent/out.gff3", "fungi")
     assert "--genome" in cmd
     assert "--group_size_limit" not in cmd  # none passed, none invented
+
+
+def test_a_stopped_model_download_leaves_nothing_behind(tmp_path, monkeypatch):
+    """Tiberius takes whatever file it finds for the whole model."""
+    import io
+    import tarfile
+
+    requests = pytest.importorskip("requests")
+    pc = _load("predict_chunk.py")
+    (tmp_path / "model_cfg").mkdir()
+    (tmp_path / "model_cfg" / "fungi.yaml").write_text("weights_url: https://x/fungi.tar.gz\n")
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode="w:gz") as tar:
+        member = tarfile.TarInfo("fungi/weights.h5")
+        member.size = 4
+        tar.addfile(member, io.BytesIO(b"good"))
+
+    class Answer(io.BytesIO):
+        stop = True
+
+        def raise_for_status(self): pass
+
+        def iter_content(self, size):
+            yield self.read(20)
+            if self.stop:
+                raise KeyboardInterrupt
+            yield self.read()
+
+    monkeypatch.setattr(requests, "get", lambda *a, **k: Answer(data.getvalue()))
+    with pytest.raises(KeyboardInterrupt):
+        pc.fetch_weights(tmp_path, "fungi")
+    assert not list((tmp_path / "model_weights").iterdir())
+
+    Answer.stop = False
+    pc.fetch_weights(tmp_path, "fungi")
+    assert (tmp_path / "model_weights/fungi/weights.h5").read_bytes() == b"good"

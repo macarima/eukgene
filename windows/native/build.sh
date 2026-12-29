@@ -213,7 +213,7 @@ build_diamond() {
   git checkout -q .; git apply "$H/shim/diamond.patch"
   cmake -S "$S/diamond" -B "$O/diamond" -Wno-dev -DCMAKE_SYSTEM_NAME=Windows \
     -DCMAKE_SYSTEM_PROCESSOR=x86_64 -DCMAKE_C_COMPILER=$CC -DCMAKE_CXX_COMPILER=$CXX \
-    -DCMAKE_BUILD_TYPE=Release -DSQLite3_LIBRARY="$O/sqlite3/libsqlite3.a" \
+    -DCMAKE_BUILD_TYPE=Release -DZLIB_LIBRARY=/usr/$P/lib/libz.a -DSQLite3_LIBRARY="$O/sqlite3/libsqlite3.a" \
     -DSQLite3_INCLUDE_DIR="$S/sqlite3" \
     -DCMAKE_FIND_ROOT_PATH=/usr/$P -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY \
     -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY \
@@ -231,5 +231,8 @@ done
 # Without the manifest a tool cannot open a path with Korean letters.
 for exe in "$B"/*.exe; do
   grep -qa activeCodePage "$exe" || { echo "$exe lacks utf8.manifest" >&2; exit 1; }
+  # A DLL that Windows does not have may still be on the PATH of the test machine.
+  other=$($P-objdump -p "$exe" | sed -n 's/.*DLL Name: //p' | grep -viE '^(kernel32|msvcrt|ws2_32|advapi32|psapi|shell32|user32|bcrypt|api-ms-win-[a-z0-9-]*)\.dll$' || true)
+  [ -z "$other" ] || { echo "$exe needs $other" >&2; exit 1; }
 done
 ls -l "$B"

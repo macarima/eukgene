@@ -15,6 +15,8 @@ export class Progress {
     this.predictors = reads ? 2 : 1; // RNA-seq adds a second one
   }
   line(text) {
+    // The first one is the cause: what follows only reports that a step failed.
+    this.error ??= text.match(/^\s*[\w.]*(?:Error|Exception): .+/)?.[0].trim();
     const start = text.match(/^(?:local)?(?:rule|checkpoint) (\w+):$/);
     if (start) {
       const step = /^(prot_|diamond_|candidate_proteins$)/.test(start[1]) ? "protein" : STEP_OF[start[1]];
