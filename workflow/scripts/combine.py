@@ -324,6 +324,14 @@ def main(snakemake):
                     (float(prot["cov"]), float(prot["intron_frac"])),
                     diamond_rescue=None if not (tables and dmd.get("cov")) else
                     (float(dmd["cov"]), int(dmd["taxa"]), float(dmd["p"])))
+        # A model the selector never ranked against the one that beat it --
+        # because they only shared introns -- is a locus of its own, and is
+        # judged by the same threshold.
+        core.keep_disjoint(structures,
+                           t_locus=_threshold(options.get("t_locus"),
+                                              clf["t_locus"]),
+                           tools=tuple(PREDICTOR_SLOTS.get(p, p)
+                                       for p in predictors[:1]))
         counts = write_gff3(structures, target)
         result = summary(True, counts, candidates=len(pool), loci=len(groups))
 
