@@ -1,0 +1,15 @@
+# The versions in workflow/envs/tiberius.yaml, for native Windows.
+#
+# Plain tensorflow: the [and-cuda] extra has no Windows packages. bricks2marble
+# and hidten ask for that extra, so setup.ps1 installs them with --no-deps, and
+# what they need besides TensorFlow is listed here.
+tensorflow==2.20.0
+numpy
+pydantic
+biopython
+requests
+packaging>=23.0
+pandas
+rich
+pyyaml
+snakemake==9.27.2

@@ -28,7 +28,8 @@ dependencies:
       - tensorflow==2.20.0
       - bricks2marble[tf]==0.2.0
       - hidten[tensorflow]==1.0.0
-      - numpy
+      # 2.6.0 stops TensorFlow 2.20 from starting.
+      - numpy==2.5.5
       - biopython
       - requests
       - packaging>=23.0
