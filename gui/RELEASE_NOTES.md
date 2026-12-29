@@ -1,6 +1,6 @@
 Finds genes in the genome of a eukaryote, in a window, without a terminal. For 64-bit Windows 10 (version 1903) or later with at least 16 GB of memory.
 
-**Install.** Download and open the file that ends in `setup.exe`. It needs no administrator rights. The app is not signed, so Windows shows "Windows protected your PC": choose **More info**, then **Run anyway**. At the first start the app downloads about 3 GB and needs about 8 GB of disk space.
+**Install.** Download and open the file that ends in `setup.exe`. It needs no administrator rights. The app is not signed, so the browser may hold the download back as dangerous or uncommon: compare the file with `SHA256SUMS.txt` (`Get-FileHash` in PowerShell shows its checksum), then choose to keep it in the browser's download list. Do not keep it if the checksum differs. For the same reason Windows shows "Windows protected your PC": choose **More info**, then **Run anyway**. At the first start the app downloads about 3 GB and needs about 8 GB of disk space.
 
 **What it does.** It predicts genes from a genome (FASTA). With RNA-seq reads it also corrects and adds genes, and proteins of related species can support that. Runs with RNA-seq take much longer.
 
@@ -12,7 +12,7 @@ Finds genes in the genome of a eukaryote, in a window, without a terminal. For 6
 
 진핵생물 게놈에서 유전자를 찾는 Windows 앱입니다. 터미널이 필요 없습니다. 64비트 Windows 10(버전 1903) 이상, 메모리 16 GB 이상이 필요합니다.
 
-**설치.** `setup.exe`로 끝나는 파일을 내려받아 실행하세요. 관리자 권한은 필요 없습니다. 서명하지 않은 앱이라 "Windows의 PC 보호" 화면이 나옵니다. **추가 정보**를 누른 다음 **실행**을 누르세요. 처음 시작할 때 약 3 GB를 내려받고, 디스크 공간이 약 8 GB 필요합니다.
+**설치.** `setup.exe`로 끝나는 파일을 내려받아 실행하세요. 관리자 권한은 필요 없습니다. 서명하지 않은 앱이라 브라우저가 위험하거나 흔하지 않은 파일이라며 저장을 막을 수 있습니다. PowerShell의 `Get-FileHash`로 나온 체크섬을 `SHA256SUMS.txt`와 비교해 같으면 브라우저의 다운로드 목록에서 유지를 고르고, 다르면 지우세요. 실행할 때도 같은 이유로 "Windows의 PC 보호" 화면이 나옵니다. **추가 정보**를 누른 다음 **실행**을 누르세요. 처음 시작할 때 약 3 GB를 내려받고, 디스크 공간이 약 8 GB 필요합니다.
 
 **기능.** 게놈(FASTA)에서 유전자를 예측합니다. RNA-seq 리드를 넣으면 유전자를 바로잡고 더하며, 근연종의 단백질을 근거로 함께 쓸 수 있습니다. RNA-seq을 넣으면 시간이 훨씬 오래 걸립니다.
 

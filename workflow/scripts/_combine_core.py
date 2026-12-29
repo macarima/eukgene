@@ -1065,6 +1065,105 @@ def rna_rescuable(structure, min_introns, min_cov, min_p):
 RESCUE_ORDER = ("protein", "diamond", "rna")
 
 
+def keep_disjoint(structures, t_locus, tools=("tiberius",)):
+    """Give back the models a locus swallowed without ever competing with them.
+
+    `cluster()` groups by the CDS span from first exon to last, introns
+    included, so a gene that lives inside another gene's intron lands in the
+    same locus -- and `select()` then keeps one model per locus. The two models
+    never shared a single coding base. Nothing in the selector noticed, because
+    by the time it runs they are rivals by construction.
+
+    Measured on *Drosophila melanogaster* chromosome 2 (48.8 Mb) by the desktop
+    thread: 326 Tiberius models dropped, 293 of them overlapping a real gene --
+    on a genome where nested genes are common. The regression genome barely
+    shows it (86.4 -> 86.5 exon F1), which is why three small genomes did not
+    catch it.
+
+    The fix is one thing only: models whose CDS do not overlap are not held in
+    one locus. A model from `tools` that shares no coding base with a kept model
+    becomes a gene of its own, and is then judged by the same `t_locus` the
+    selector uses -- nothing is added to make a score come out better.
+    Same contig and strand: a model that overlaps a kept gene on the other
+    strand was never clustered with it, and genes on opposite strands do
+    overlap.
+
+    Restricted to the backbone's models on purpose. An ORF called from the
+    transcript assembly that overlaps nothing kept is usually a fragment, and
+    admitting those would flood every intron.
+
+    This does not buy back every point. On *Drosophila* chromosome 2 exon F1
+    goes 85.8 -> 87.4, still below Tiberius alone (88.3), while exactly matched
+    transcripts go 4,720 -> 4,817 against Tiberius's 4,513. We left it there
+    rather than tune the rule until the number agreed.
+    """
+    eligible = set(tools)
+    coding = {}
+    for structure in structures:
+        if structure.get("keep"):
+            key = (structure["contig"], structure["strand"])
+            coding.setdefault(key, []).append(structure["segs"])
+
+    merged = {}
+    for key, spans in coding.items():
+        flat = sorted(seg for segs in spans for seg in segs)
+        out = []
+        for start, end in flat:
+            if out and start <= out[-1][1]:
+                out[-1][1] = max(out[-1][1], end)
+            else:
+                out.append([start, end])
+        merged[key] = out
+
+    def touches_kept(structure):
+        spans = merged.get((structure["contig"], structure["strand"]), ())
+        for start, end in structure["segs"]:
+            lo = bisect_right(spans, [start, float("inf")]) - 1
+            for span in spans[max(lo, 0):lo + 2]:
+                if span[0] <= end and start <= span[1]:
+                    return True
+        return False
+
+    spare = [s for s in structures
+             if not s.get("keep") and (set(s["tools"]) & eligible)
+             and not touches_kept(s)]
+    if not spare:
+        return structures
+
+    # Two of them can overlap each other, so they are clustered among
+    # themselves and only the best of each group comes back -- the same rule
+    # the selector uses, applied to models it never ranked against each other.
+    next_cluster = max((s["cluster"] for s in structures), default=-1) + 1
+    for s in spare:
+        s["_spare_span"] = (s["contig"], s["strand"], s["segs"][0][0])
+    spare.sort(key=lambda s: s["_spare_span"])
+    groups, end_of_group, current = [], -1, None
+    for s in spare:
+        start, end = s["segs"][0][0], s["segs"][-1][1]
+        if (s["contig"], s["strand"]) != current or start > end_of_group:
+            groups.append([])
+            current, end_of_group = (s["contig"], s["strand"]), end
+        else:
+            end_of_group = max(end_of_group, end)
+        groups[-1].append(s)
+        s.pop("_spare_span", None)
+
+    for group in groups:
+        group.sort(key=lambda s: (-s["p"], s["_ix"]))
+        best = group[0]
+        if best["p"] < t_locus:
+            for structure in group:
+                structure["why"] = "split_locus_below_threshold"
+            continue
+        best["keep"], best["why"], best["rank"] = True, "split_locus", 1
+        best["cluster"] = next_cluster
+        for rank, other in enumerate(group[1:], start=2):
+            other["cluster"], other["rank"] = next_cluster, rank
+            other["why"] = "split_locus_rejected"
+        next_cluster += 1
+    return structures
+
+
 def select(structures, probabilities, t_locus, t_iso, rescue=None,
            protein_rescue=None, diamond_rescue=None):
     """Mark each structure kept or not.

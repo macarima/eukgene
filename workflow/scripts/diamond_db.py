@@ -39,8 +39,11 @@ import _combine_core as core  # noqa: E402
 taxon_of = core.taxon_of          # one implementation, not two
 
 
-def survey_ids(path, limit=20000):
-    """(number of ids read, number of distinct taxa, number with no taxon)."""
+def survey_ids(path):
+    """(number of ids, number of distinct taxa, number with no taxon).
+
+    All of them: the first species alone can have more than 20,000 proteins.
+    """
     taxa, n, untaxed = set(), 0, 0
     with open(path, encoding="utf-8") as handle:
         for line in handle:
@@ -53,8 +56,6 @@ def survey_ids(path, limit=20000):
                 untaxed += 1
             else:
                 taxa.add(taxon)
-            if n >= limit:
-                break
     return n, len(taxa), untaxed
 
 
