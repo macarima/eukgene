@@ -150,6 +150,87 @@ def _locus(**per_structure):
     return out
 
 
+def _miniprot(path, blocks):
+    """A miniprot GFF: (contig, strand, segs, fs, st) per alignment."""
+    lines = ["##gff-version 3"]
+    for i, (contig, strand, segs, fs, st) in enumerate(blocks, 1):
+        lines.append(f"##PAF\tP{i}\t200\t0\t200\t{strand}\t{contig}\t9\t0\t9"
+                     f"\t1\t1\t0\tAS:i:1\tfs:i:{fs}\tst:i:{st}")
+        lines.append(f"{contig}\tminiprot\tmRNA\t{segs[0][0]}\t{segs[-1][1]}\t1\t"
+                     f"{strand}\t.\tID=MP{i};Target=P{i} 1 200")
+        for start, end in segs:
+            lines.append(f"{contig}\tminiprot\tCDS\t{start}\t{end}\t1\t{strand}"
+                         f"\t0\tParent=MP{i}")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def test_a_gene_every_protein_reads_through_is_not_a_pseudogene(tmp_path):
+    """One broken alignment proves nothing when ten relatives were searched.
+
+    A distant homologue shifts frame readily. What says pseudogene is that no
+    protein reads through the locus at all.
+    """
+    path = _miniprot(tmp_path / "mp.gff",
+                     [("c1", "+", [(100, 400)], 1, 0),
+                      ("c1", "+", [(100, 400)], 0, 0)])
+    alignments = core.read_protein_alignments([path])
+    model = {"contig": "c1", "strand": "+", "segs": ((100, 400),)}
+    assert core.damage_of(model, alignments) == ""
+
+
+def test_a_gene_no_protein_reads_through_is_marked(tmp_path):
+    path = _miniprot(tmp_path / "mp.gff",
+                     [("c1", "+", [(100, 400)], 1, 0),
+                      ("c1", "+", [(150, 380)], 0, 2),
+                      ("c1", "+", [(9000, 9100)], 0, 0)])
+    alignments = core.read_protein_alignments([path])
+    model = {"contig": "c1", "strand": "+", "segs": ((100, 400),)}
+    assert core.damage_of(model, alignments) == "frameshift"
+    # A clean alignment on the other strand is a different gene.
+    other = {"contig": "c1", "strand": "-", "segs": ((100, 400),)}
+    assert core.damage_of(other, alignments) == ""
+    # And a gene no protein covers at all is not marked either way.
+    far = {"contig": "c1", "strand": "+", "segs": ((5000, 5200),)}
+    assert core.damage_of(far, alignments) == ""
+
+
+def test_the_report_is_counted_against_the_first_active_predictor():
+    """With Tiberius off, Vipsania is the geneset the names are relative to.
+
+    Read against Tiberius there, every gene would be counted as "added", which
+    tells the user nothing about a run Tiberius was not part of.
+    """
+    combine = load("combine")
+    gene = {"tools": {"vipsania"}}
+    assert combine.origin_of(gene, {"vipsania", "td2"}, base="vipsania") == "vipsania"
+    assert combine.origin_of(gene, {"vipsania"}, base="tiberius") == "added"
+    assert combine.origin_of({"tools": {"td2"}}, {"vipsania", "td2"},
+                             base="vipsania") == "replaced"
+    report = combine.summary(True, {"vipsania": 7, "agreed": 3, "genes": 10},
+                             base="vipsania")
+    assert report["base"] == "vipsania" and report["genes_kept"] == 10
+
+
+def test_auto_picks_the_rule_from_the_base_predictor():
+    """Tiberius brings a clade model; a run without it has none that fits."""
+    combine = load("combine")
+    assert combine.resolve_selector("auto", "tiberius") == "classifier"
+    assert combine.resolve_selector("auto", "vipsania") == "evidence"
+    assert combine.resolve_selector("classifier", "vipsania") == "classifier"
+    assert combine.resolve_selector("evidence", "tiberius") == "evidence"
+    with pytest.raises(ValueError):
+        combine.resolve_selector("yes", "tiberius")
+
+
+def test_with_no_protein_database_the_mark_is_unknown():
+    """Saying "no" with nothing to judge by would read as a clean bill."""
+    combine = load("combine")
+    assert combine.pseudogene_of({}) == "unknown"
+    assert combine.pseudogene_of({"damage": ""}) == "no"
+    assert combine.pseudogene_of({"damage": "inframe_stop"}) == "inframe_stop"
+
+
 def test_evidence_beats_a_higher_probability():
     """The point of the switch: the reads outrank the trained selector.
 
@@ -491,10 +572,11 @@ def test_without_rnaseq_the_prediction_is_passed_through_unchanged(tmp_path):
     combine.main(snake)
     assert Path(snake.output.gff).read_bytes() == prediction.read_bytes()
     result = json.loads(Path(snake.output.summary).read_text())
-    assert result == {"rnaseq": False, "genes_total": 1, "genes_kept": 1,
+    assert result == {"rnaseq": False, "base": "tiberius",
+                      "genes_total": 1, "genes_kept": 1,
                       "genes_agreed": 0, "genes_replaced": 0, "genes_added": 0,
                       "isoforms": 0, "candidates": 0, "loci": 0, "support": None,
-                      "evidence": None}
+                      "evidence": None, "possible_pseudogenes": None}
 
 
 def test_several_predictions_are_refused(tmp_path):

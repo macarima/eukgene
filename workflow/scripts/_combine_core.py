@@ -549,6 +549,114 @@ def read_protein_hints(paths, min_intron=MIN_PROT_INTRON):
     return introns, starts, stops, index
 
 
+def read_protein_alignments(paths):
+    """Which stretches of the genome a protein aligns over, and whether the
+    alignment is damaged there.
+
+    A frameshift or an in-frame stop in an alignment is damage in the genome's
+    copy, not in our prediction: what is there no longer reads as the
+    relative's protein does. That is the ordinary signature of a pseudogene,
+    and the one thing in miniprot's output that says so without a threshold.
+
+    miniprot reports frameshifts twice -- `fs:i:N` on the `##PAF` line and
+    `Frameshift=` on the features -- and in-frame stops once, as `st:i:N` with
+    no position, so the span of the whole alignment is what gets recorded.
+
+    Both kinds are returned, merged into non-overlapping runs per (contig,
+    strand): `clean` and `damaged`. One damaged alignment means little when ten
+    relatives' proteins were searched -- a distant homologue shifts frame
+    readily -- so the caller flags a model only where every alignment over it
+    is damaged.
+
+    Length is deliberately not a signal. A short alignment is as easily a
+    paralogue, a shuffled domain or a contig that ends mid-gene, so flagging it
+    would mark intact genes in exactly the organisms this is meant to help. How
+    much of a gene the evidence covers is reported separately instead, as
+    full, partial or none.
+    """
+    runs = {"clean": defaultdict(list), "damaged": defaultdict(list)}
+    for path in paths:
+        kinds, spans, strand, contig = set(), [], None, None
+
+        def flush():
+            if spans:
+                where = "damaged" if kinds else "clean"
+                runs[where][(contig, strand)].append(
+                    (min(a for a, _ in spans), max(b for _, b in spans),
+                     "frameshift" if "frameshift" in kinds else "inframe_stop"))
+
+        with open(path, encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("##PAF"):
+                    flush()
+                    kinds, spans, contig, strand = set(), [], None, None
+                    for tag in line.split("\t"):
+                        if tag.startswith("fs:i:") and int(tag[5:]) > 0:
+                            kinds.add("frameshift")
+                        elif tag.startswith("st:i:") and int(tag[5:]) > 0:
+                            kinds.add("inframe_stop")
+                    continue
+                if line.startswith("#"):
+                    continue
+                field = line.rstrip("\n").split("\t")
+                if len(field) < 9:
+                    continue
+                if field[2].lower() == "cds":
+                    contig, strand = field[0], field[6]
+                    spans.append((int(field[3]), int(field[4])))
+            flush()
+
+    out = {}
+    for where, found in runs.items():
+        index = {}
+        for key, intervals in found.items():
+            intervals.sort()
+            index[key] = ([x[0] for x in intervals], intervals,
+                          max((b - a for a, b, _ in intervals), default=0))
+        out[where] = index
+    return out
+
+
+def _covered(index, segs):
+    """The alignments that overlap any of a model's CDS segments.
+
+    The intervals are kept as they came, not merged: merging would join a
+    damaged alignment to a clean neighbour through a shared base and lose the
+    one distinction this is for. The scan starts `longest` before the segment,
+    which is what makes a start-sorted list enough.
+    """
+    if not index:
+        return []
+    starts, intervals, longest = index
+    hit = []
+    for start, end in segs:
+        lo = bisect_left(starts, start - longest)
+        for run in intervals[lo:bisect_right(starts, end)]:
+            if run[0] <= end and start <= run[1]:
+                hit.append(run)
+    return hit
+
+
+def damage_of(structure, alignments):
+    """The damage flag for one model: "frameshift", "inframe_stop" or "".
+
+    Flagged only when protein alignments cover the model and every one of them
+    is damaged. If some relative's protein reads straight through, the gene
+    reads fine and nothing is marked. The flag names something to look at,
+    never something to remove.
+    """
+    if not alignments:
+        return ""
+    key = (structure["contig"], structure["strand"])
+    if _covered(alignments["clean"].get(key), structure["segs"]):
+        return ""
+    hit = _covered(alignments["damaged"].get(key), structure["segs"])
+    if not hit:
+        return ""
+    return ("frameshift" if any(run[2] == "frameshift" for run in hit)
+            else "inframe_stop")
+
+
 def miniprot_keys(path):
     """The CDS chains miniprot's own alignments propose, for `mp_match`.
 
@@ -1140,6 +1248,17 @@ def select_by_evidence(structures, probabilities, t_locus, t_iso,
         winner["keep"], winner["why"], winner["rank"] = True, "evidence", 1
         for rank, structure in enumerate(rest, start=2):
             structure["rank"] = rank
+            # Isoforms are left to t_iso, exactly as in classifier mode. This
+            # switch is about which structure is the gene; which alternative
+            # transcripts are listed beside it is a separate question, and
+            # answering both at once would be two changes. There are more of
+            # them here because evidence opens loci the classifier had closed,
+            # and because the model evidence displaced often still passes
+            # t_iso. Restricting them to candidates the evidence backs as well
+            # as the winner was tried: on *Arabidopsis* those isoforms are
+            # mostly correct transcripts and 248 exact matches go with them,
+            # while on *Drosophila* they cost transcript precision. Two genomes
+            # disagree, so the rule stays as it was.
             if structure["p"] >= t_iso:
                 structure["keep"], structure["why"] = True, "isoform"
             else:

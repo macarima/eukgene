@@ -261,7 +261,14 @@ combine:
   #                 model does not fit, where the probability is least
   #                 informative. Not the default: unmeasured on the genomes
   #                 the default was measured on.
-  selector: classifier
+  #   auto       -- evidence where the first active predictor is not Tiberius,
+  #                 classifier where it is. Tiberius runs with a clade model
+  #                 the classifier was measured alongside; a run with Tiberius
+  #                 switched off is one no clade model fits, which is where
+  #                 agreement with the reads was measured to help most
+  #                 (exon F1 63.8 -> 72.4 on the regression genome with
+  #                 Vipsania's general model).
+  selector: auto
   t_iso: null
   # Spliced reads needed before a junction counts as supported, and read depth
   # before a base counts as covered. Upstream's training defaults; the model was

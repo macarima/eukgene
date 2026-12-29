@@ -34,6 +34,7 @@ recovers most of those loci, but nothing in that fixture says whether what it
 recovers is right, and a threshold tuned against agreement rather than against a
 reference would be tuned to reproduce a run we do not have.
 """
+import functools
 import json
 import shutil
 import sys
@@ -85,20 +86,65 @@ def evidence_of(structure):
     return ("full" if confirmed >= structure["n_introns"] else "partial"), sources
 
 
-def origin_of(structure, locus_tools):
+def resolve_selector(setting, base):
+    """Which rule chooses the gene at a locus: "classifier" or "evidence".
+
+    `auto` reads the base predictor. The classifier's probability is only as
+    good as the clade model behind the candidates: where Tiberius runs, that
+    model is the reason it was chosen and the classifier was measured on
+    genomes like this one. Where Tiberius is switched off, the organism is one
+    no clade model fits -- which is where agreement with the evidence was
+    measured to help most, and where the probability is least informative.
+    """
+    chooser = str(setting).strip().lower()
+    if chooser not in {"auto", "classifier", "evidence"}:
+        raise ValueError(f"combine.selector is {setting!r}; expected auto, "
+                         f"classifier or evidence.")
+    if chooser == "auto":
+        chooser = "classifier" if base == "tiberius" else "evidence"
+        print(f"selector: auto resolved to {chooser} because the base "
+              f"predictor is {base}", file=sys.stderr)
+    return chooser
+
+
+def pseudogene_of(structure):
+    """`yes`, `no`, or `unknown` with no protein database to judge by.
+
+    `yes` means every protein alignment over this gene carries a frameshift or
+    an in-frame stop -- what a pseudogene looks like from a relative's protein.
+    It is a note for the researcher. The gene stays in the output and counts
+    towards every number in the report, because whether it is a pseudogene, a
+    fast-evolving gene or a mis-assembly is not decidable from this.
+
+    `unknown` is not `no`: with no proteins given there is nothing that could
+    show the damage, and saying `no` would read as a clean bill.
+    """
+    damage = structure.get("damage")
+    if damage is None:
+        return "unknown"
+    return damage if damage else "no"
+
+
+def origin_of(structure, locus_tools, base="tiberius"):
     """Where the chosen structure came from, in terms a user can act on.
 
     The names used to say "rnaseq", because the pool was Tiberius plus the
     transcript ORFs and nothing else could propose a gene. Vipsania can, so
     a gene credited to RNA-seq may be one no read ever touched. The names are
     now about agreement, and the tools themselves are listed beside them.
+
+    `base` is the geneset the other names are relative to: the first active
+    predictor. With Tiberius switched off -- the configuration for an organism
+    whose clade Tiberius has no model for -- Vipsania is that geneset, and
+    "replaced" and "added" keep meaning what they meant. Reading them against
+    Tiberius there would count every gene as added, which says nothing.
     """
     tools = structure["tools"]
-    if "tiberius" in tools and len(tools) > 1:
-        return "agreed"                  # tiberius and another tool, exactly
-    if "tiberius" in tools:
-        return "tiberius"
-    return "replaced" if "tiberius" in locus_tools else "added"
+    if base in tools and len(tools) > 1:
+        return "agreed"                  # the base tool and another, exactly
+    if base in tools:
+        return base
+    return "replaced" if base in locus_tools else "added"
 
 
 def phases(segments, strand):
@@ -109,7 +155,7 @@ def phases(segments, strand):
     return out
 
 
-def gff3_for_locus(members, gene_id):
+def gff3_for_locus(members, gene_id, base="tiberius"):
     """GFF3 lines for one locus: its primary transcript and any isoforms."""
     kept = [s for s in members if s["keep"]]
     if not kept:
@@ -120,16 +166,18 @@ def gff3_for_locus(members, gene_id):
     locus_tools = set().union(*(s["tools"] for s in members))
     primary = kept[0]
     support, sources = evidence_of(primary)
-    gene_attrs = (f"ID={gene_id};origin={origin_of(primary, locus_tools)};"
+    gene_attrs = (f"ID={gene_id};origin={origin_of(primary, locus_tools, base)};"
                   f"tools={','.join(sorted(primary['tools']))};"
                   f"rna_support={support_of(primary)};support={support};"
-                  f"evidence={sources or 'none'};p={primary['p']:.4f}")
+                  f"evidence={sources or 'none'};"
+                  f"possible_pseudogene={pseudogene_of(primary)};"
+                  f"p={primary['p']:.4f}")
     lines = [f"{contig}\teukgene\tgene\t{lo}\t{hi}\t.\t{strand}\t.\t{gene_attrs}"]
     for n, structure in enumerate(kept, 1):
         mrna = f"{gene_id}.t{n}"
         sources = ",".join(sorted(m["orig_id"] for m in structure["members"]))
         attrs = (f"ID={mrna};Parent={gene_id};"
-                 f"origin={origin_of(structure, locus_tools)};"
+                 f"origin={origin_of(structure, locus_tools, base)};"
                  f"rna_support={support_of(structure)};p={structure['p']:.4f};"
                  f"tools={','.join(sorted(structure['tools']))};source_id={sources}")
         segs = structure["segs"]
@@ -144,7 +192,7 @@ def gff3_for_locus(members, gene_id):
     return lines
 
 
-def write_gff3(structures, path):
+def write_gff3(structures, path, base="tiberius"):
     """Write the selected genes, ordered by position. Returns the summary counts."""
     loci = core.by_cluster(structures)
     blocks, counts = [], Counter()
@@ -155,9 +203,10 @@ def write_gff3(structures, path):
         kept.sort(key=lambda s: -s["p"])
         primary = kept[0]
         locus_tools = set().union(*(s["tools"] for s in members))
-        counts[origin_of(primary, locus_tools)] += 1
+        counts[origin_of(primary, locus_tools, base)] += 1
         counts["support_" + support_of(primary)] += 1
         counts["evidence_" + evidence_of(primary)[0]] += 1
+        counts["pseudogene_" + pseudogene_of(primary)] += 1
         counts["isoforms"] += len(kept) - 1
         blocks.append((primary["contig"], primary["segs"][0][0], members))
 
@@ -167,18 +216,23 @@ def write_gff3(structures, path):
         for n, (_, _, members) in enumerate(blocks, 1):
             lines = gff3_for_locus(sorted([s for s in members if s["keep"]],
                                           key=lambda s: -s["p"]) +
-                                   [s for s in members if not s["keep"]], f"g{n}")
+                                   [s for s in members if not s["keep"]],
+                                   f"g{n}", base)
             out.write("\n".join(lines) + "\n")
     counts["genes"] = len(blocks)
     return counts
 
 
-def summary(rnaseq, counts, candidates=0, loci=0):
+def summary(rnaseq, counts, candidates=0, loci=0, base="tiberius"):
     """The run report the GUI reads. Keys stay stable across both modes."""
     return {
         "rnaseq": rnaseq,
+        # Which geneset genes_kept, genes_replaced and genes_added are counted
+        # against. A reader without this key is reading a run from before
+        # Tiberius could be switched off, where it was always tiberius.
+        "base": base,
         "genes_total": counts.get("genes", 0),
-        "genes_kept": counts.get("tiberius", 0) + counts.get("agreed", 0),
+        "genes_kept": counts.get(base, 0) + counts.get("agreed", 0),
         "genes_agreed": counts.get("agreed", 0),
         "genes_replaced": counts.get("replaced", 0),
         "genes_added": counts.get("added", 0),
@@ -191,6 +245,12 @@ def summary(rnaseq, counts, candidates=0, loci=0):
         # anything behind it, and how many rest on the model alone.
         "evidence": {kind: counts.get("evidence_" + kind, 0)
                      for kind in SUPPORT_KINDS} if rnaseq else None,
+        # None where no protein database was given: the damage a pseudogene
+        # shows is only visible against a relative's protein.
+        "possible_pseudogenes": {kind: counts.get("pseudogene_" + kind, 0)
+                                 for kind in ("frameshift", "inframe_stop")}
+                                if rnaseq and not counts.get("pseudogene_unknown")
+                                else None,
     }
 
 
@@ -269,6 +329,10 @@ def main(snakemake):
     predictions = list(inputs.predictions) if not isinstance(inputs.predictions, str) \
         else [inputs.predictions]
     predictors = list(getattr(params, "predictors", None) or ["tiberius"])
+    # The first active predictor is the geneset the report is counted against,
+    # and the one keep_disjoint trusts. With Tiberius switched off that is
+    # Vipsania, which is the whole point of switching it off.
+    base = PREDICTOR_SLOTS.get(predictors[0], predictors[0])
     check_inputs(predictions, predictors)
     target = Path(snakemake.output.gff)
     options = dict(snakemake.config["combine"])
@@ -289,7 +353,7 @@ def main(snakemake):
                   "this script's docstring.", file=sys.stderr)
         shutil.copyfile(predictions[0], target)
         genes = count_genes(target)
-        result = summary(False, Counter(genes=genes, tiberius=genes))
+        result = summary(False, Counter(genes=genes, **{base: genes}), base=base)
     else:
         clf = core.load_classifier(options["classifier"])
         pool = core.build_pool(
@@ -315,6 +379,11 @@ def main(snakemake):
         matched = core.describe_protein(
             structures, hints=hints, diamond=tables,
             miniprot_keys=core.miniprot_keys(inputs.hints) if hints else None)
+        # A gene whose every protein alignment is broken is marked, not
+        # removed: that is a researcher's question, not ours to answer.
+        alignments = core.read_protein_alignments([inputs.hints]) if hints else None
+        for structure in structures:
+            structure["damage"] = core.damage_of(structure, alignments)
         for tool, (searched, hit) in sorted(matched.items()):
             print(f"DIAMOND {tool}: {hit}/{searched} transcripts have a hit "
                   f"({hit / max(searched, 1):.1%})", file=sys.stderr)
@@ -347,15 +416,15 @@ def main(snakemake):
         introns = rescue.get("introns")
         prot = options.get("rescue_protein") or {}
         dmd = options.get("rescue_diamond") or {}
-        chooser = str(options.get("selector", "classifier")).strip().lower()
-        if chooser not in {"classifier", "evidence"}:
-            raise ValueError(
-                f"combine.selector is {options.get('selector')!r}; expected "
-                f"classifier or evidence.")
+        chooser = resolve_selector(options.get("selector", "auto"), base)
         choose = core.select if chooser == "classifier" else core.select_by_evidence
         if chooser == "evidence":
-            print("selector: read agreement decides loci with confirmed "
-                  "introns; the classifier decides the rest", file=sys.stderr)
+            print("selector: evidence agreement decides loci with a confirmed "
+                  "intron; the classifier decides the rest", file=sys.stderr)
+        if chooser == "evidence":
+            choose = functools.partial(
+                choose, ab_initio=tuple(PREDICTOR_SLOTS.get(p, p)
+                                        for p in predictors))
         choose(structures, probabilities,
                     t_locus=_threshold(options.get("t_locus"), clf["t_locus"]),
                     t_iso=_threshold(options.get("t_iso"), clf["t_iso"]),
@@ -373,8 +442,9 @@ def main(snakemake):
                                               clf["t_locus"]),
                            tools=tuple(PREDICTOR_SLOTS.get(p, p)
                                        for p in predictors[:1]))
-        counts = write_gff3(structures, target)
-        result = summary(True, counts, candidates=len(pool), loci=len(groups))
+        counts = write_gff3(structures, target, base)
+        result = summary(True, counts, candidates=len(pool), loci=len(groups),
+                         base=base)
 
     Path(snakemake.output.summary).write_text(
         json.dumps(result, indent=2) + "\n", encoding="utf-8")
