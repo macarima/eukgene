@@ -34,6 +34,8 @@ import os
 import shutil
 import subprocess
 import sys
+import tarfile
+import tempfile
 from pathlib import Path
 
 
@@ -227,6 +229,49 @@ def resolve_entrypoint(tiberius_home=None, python=None):
         + ", ".join(str(c) for c in candidates))
 
 
+def fetch_weights(home, model_cfg):
+    """Put the model where Tiberius looks for it, so that it need not download it.
+
+    Its own download has two faults. It unpacks with `tar`, which on Windows
+    cannot open a path with letters outside the system code page, such as a
+    Korean user name on an English Windows. And a run stopped during it leaves a
+    part of a file that every later run takes for the whole model.
+    """
+    import requests
+    import yaml
+
+    config = Path(str(model_cfg))
+    if not config.is_file():
+        config = Path(home) / "model_cfg" / f"{config.name.removesuffix('.yaml')}.yaml"
+    url = yaml.safe_load(config.read_text(encoding="utf-8")).get("weights_url")
+    weights = Path(home) / "model_weights"
+    if not url or not url.endswith(".tar.gz") or (weights / url.split("/")[-1].split(".")[0]).exists():
+        return
+    try:
+        weights.mkdir(exist_ok=True)
+        staging = tempfile.mkdtemp(dir=weights)
+    except OSError:
+        return  # not ours to write; Tiberius then uses the working directory
+    try:
+        print(f"downloading {url}", file=sys.stderr)
+        archive = Path(staging) / "model"
+        with requests.get(url, stream=True, timeout=60) as answer, archive.open("wb") as out:
+            answer.raise_for_status()
+            for block in answer.iter_content(1 << 20):
+                out.write(block)
+        unpacked = Path(staging) / "unpacked"
+        with tarfile.open(archive, "r:gz") as tar:
+            tar.extractall(unpacked, filter="data")
+        for item in unpacked.iterdir():
+            try:
+                item.replace(weights / item.name)
+            except OSError:  # another chunk was faster
+                if not (weights / item.name).exists():
+                    raise
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+
+
 def build_command(
     genome, out_gff3, model_cfg, *, seq_len=None, batch_size=None,
     softmasking=True, mem_mb=None, threads=None,
@@ -414,6 +459,9 @@ def main(snakemake):
 
     entrypoint = resolve_entrypoint(
         tiberius_home=snakemake.config["predictors"]["tiberius"].get("home"))
+
+    if len(entrypoint) == 2:  # [python, <clone>/tiberius.py]
+        fetch_weights(Path(entrypoint[1]).parent, snakemake.params.model_cfg)
 
     batch_size = getattr(snakemake.params, "batch_size", None)
     if not use_gpu and not batch_size:
