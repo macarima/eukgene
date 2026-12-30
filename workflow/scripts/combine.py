@@ -223,7 +223,23 @@ def write_gff3(structures, path, base="tiberius"):
     return counts
 
 
-def summary(rnaseq, counts, candidates=0, loci=0, base="tiberius"):
+def augustus_block(path):
+    """What the report says about AUGUSTUS: how many genes trained it, or None.
+
+    None where AUGUSTUS was not among the predictors. `used: false` where it was
+    but there were too few genes to train on -- which has to be visible, or a
+    run it sat out looks like a run it took part in and proposed nothing.
+    """
+    if not path:
+        return None
+    state = json.loads(Path(path).read_text(encoding="utf-8"))
+    return {"training_genes": int(state.get("training_genes", 0)),
+            "used": bool(state.get("used")),
+            **({"reason": state["reason"]} if state.get("reason") else {})}
+
+
+def summary(rnaseq, counts, candidates=0, loci=0, base="tiberius",
+            augustus=None):
     """The run report the GUI reads. Keys stay stable across both modes."""
     return {
         "rnaseq": rnaseq,
@@ -247,6 +263,7 @@ def summary(rnaseq, counts, candidates=0, loci=0, base="tiberius"):
                      for kind in SUPPORT_KINDS} if rnaseq else None,
         # None where no protein database was given: the damage a pseudogene
         # shows is only visible against a relative's protein.
+        "augustus": augustus,
         "possible_pseudogenes": {kind: counts.get("pseudogene_" + kind, 0)
                                  for kind in ("frameshift", "inframe_stop")}
                                 if rnaseq and not counts.get("pseudogene_unknown")
@@ -361,7 +378,8 @@ def main(snakemake):
                   "this script's docstring.", file=sys.stderr)
         shutil.copyfile(predictions[0], target)
         genes = count_genes(target)
-        result = summary(False, Counter(genes=genes, **{base: genes}), base=base)
+        result = summary(False, Counter(genes=genes, **{base: genes}), base=base,
+                         augustus=augustus_block(inputs.get("augustus_status")))
     else:
         clf = core.load_classifier(options["classifier"])
         pool = core.build_pool(
@@ -452,7 +470,8 @@ def main(snakemake):
                                        for p in predictors[:1]))
         counts = write_gff3(structures, target, base)
         result = summary(True, counts, candidates=len(pool), loci=len(groups),
-                         base=base)
+                         base=base,
+                         augustus=augustus_block(inputs.get("augustus_status")))
 
     Path(snakemake.output.summary).write_text(
         json.dumps(result, indent=2) + "\n", encoding="utf-8")

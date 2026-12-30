@@ -488,3 +488,27 @@ the summary. `rna_support=` still counts reads alone.
   runs on four CPU cores at 4.75 GiB; the desktop figure is not measured.
 * Trimming on versus off, and `splice:sr` against HISAT2 (docs/rnaseq.md). Both
   were deferred to this stage and both are still open.
+
+## When AUGUSTUS has too little to learn from
+
+AUGUSTUS is trained on this run's own genes, and below its own floor of 50
+usable training genes the numbers it learns mean nothing. That floor is reached
+exactly where the pipeline is most wanted: a small genome, or a non-model
+organism with few reads. Stopping there would throw away hours of alignment and
+inference for a step that was optional to begin with.
+
+So it does not stop. `augustus_train.py` writes `not_trained.json` into the
+config directory instead of training, `augustus_chunk.py` sees the marker and
+writes an empty geneset, and the combiner selects over the candidates that do
+exist. The run finishes; AUGUSTUS simply took no part in it.
+
+That has to be visible, or a run AUGUSTUS sat out looks like a run where it
+proposed nothing. `combine_summary.json` carries:
+
+```json
+"augustus": {"training_genes": 37, "used": false,
+             "reason": "37 training genes, below AUGUSTUS's floor of 50"}
+```
+
+`used: true` with the count where it did train, and `null` where AUGUSTUS was
+not among the active predictors.
