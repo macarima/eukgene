@@ -1283,6 +1283,10 @@ def combine_inputs(wildcards):
         out["hints_rna"] = WORK / wildcards.sample / "rna" / "introns.hints.tsv"
         out["coverage"] = WORK / wildcards.sample / "rna" / "coverage.bg"
         out["fasta"] = genome(wildcards)
+    if "augustus" in sample_predictors(wildcards.sample):
+        # Whether AUGUSTUS was trained at all. Without it the report could not
+        # distinguish "AUGUSTUS proposed nothing" from "AUGUSTUS never ran".
+        out["augustus_status"] = WORK / wildcards.sample / "augustus" / "trained.json"
     if has_proteins(wildcards.sample):
         out["hints"] = WORK / wildcards.sample / "prot" / "miniprot.gff"
         # miniprot's own models are a candidate geneset upstream searches too,

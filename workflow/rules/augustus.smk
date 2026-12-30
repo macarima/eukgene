@@ -126,13 +126,22 @@ rule augustus_train:
     parameters. `rounds: 0` leaves AUGUSTUS's meta-parameters alone, which is
     the default because optimising them took over ten minutes on 200 genes and
     four slow cores -- a cost that belongs to a measured gain, not to a default.
+
+    Too few training genes is not a failed run. The wrapper marks the directory
+    instead, AUGUSTUS predicts nothing, and the run finishes on the other
+    candidates: losing hours of alignment and inference to a floor that a
+    non-model organism reaches by its nature would be the wrong trade.
     """
     input:
         genes      = AUGUSTUS / "training.gff3",
         genome     = genome,
         neighbours = AUGUSTUS / "neighbours.gff3",
+        report     = AUGUSTUS / "training_genes.json",
     output:
         directory(AUGUSTUS / "config"),
+        # Says whether training happened, so a run where it did not cannot be
+        # mistaken for one AUGUSTUS took part in.
+        status = AUGUSTUS / "trained.json",
     params:
         rounds = lambda w: int(config["predictors"]["augustus"].get("rounds", 0)),
         config = lambda w: config["predictors"]["augustus"].get("config_path"),
@@ -146,7 +155,7 @@ rule augustus_train:
     conda:
         "../envs/augustus.yaml"
     script:
-        "../scripts/train_augustus.py"
+        "../scripts/augustus_train.py"
 
 
 rule augustus_hints:
