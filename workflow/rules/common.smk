@@ -630,7 +630,15 @@ def chunk_bases_for(predictor):
     on how much sequence it is handed, and it uses ONE core per process --
     `--cpus` does nothing on native Windows. With Tiberius's 20 Mb chunks a
     191 Mb genome is a handful of single-core jobs running for about a day,
-    while the other cores sit idle. Smaller chunks are what makes it parallel.
+    while the other cores sit idle.
+
+    Smaller chunks only go as far as the sequences allow: plan_chunks never
+    cuts inside a sequence, so a chromosome longer than the target is one chunk
+    whatever this says. On a chromosome-level assembly of twelve 13-18 Mb
+    chromosomes this yields thirteen chunks, not ninety-five, and the run is
+    bounded by the longest chromosome alone. Going below that needs overlapping
+    windows inside a sequence and a merge of the genes on the seams, which is
+    not implemented.
     """
     if predictor == "augustus":
         configured = config["predictors"].get("augustus", {}).get("chunk_bases")

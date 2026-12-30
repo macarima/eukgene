@@ -581,3 +581,12 @@ on four cores, and the result did not move at all — 6,262 genes either way, an
 after combination the same exon F1 86.5, transcript F1 68.8 and 4,644 exact
 matches. Smaller chunks mean more sequence boundaries, so this was checked
 rather than assumed.
+
+**It only goes as far as the sequences allow.** `plan_chunks` never cuts inside
+a sequence, so a chromosome longer than the target is one chunk whatever this
+is set to. A chromosome-level assembly of twelve 13-18 Mb chromosomes gives
+thirteen chunks, not ninety-five, and the wall time is then bounded by the
+longest chromosome on its own core. Beating that needs overlapping windows
+within a sequence and a merge of the genes that fall on the seams; that is not
+implemented, and it is the next thing to do if chromosome-level genomes turn
+out to be the common case.
