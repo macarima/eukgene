@@ -234,7 +234,7 @@ build_augustus() {
   sed -i '/^\tcp -f /d' src/Makefile  # they look for a name without .exe
   rm -f src/*.exe
   make -s $J -C src CXX=$CXX $AUG_OPTIONS OPT="-O3 -w $DEF -include $H/shim/glibc_rand.h" \
-    LDLIBS="$SHIM $LD" augustus etraining
+    LDLIBS="$SHIM $LD -Wl,--no-insert-timestamp" augustus etraining
   cp src/augustus.exe src/etraining.exe "$B/"
   # What training a new species starts from. -L: one of the files is a symlink.
   mkdir -p "$B/config/species"
@@ -255,3 +255,4 @@ for exe in "$B"/*.exe; do
   [ -z "$other" ] || { echo "$exe needs $other" >&2; exit 1; }
 done
 ls -l "$B"
+(cd "$B" && sha256sum ./*.exe)  # AUGUSTUS comes out the same from every build
