@@ -28,6 +28,18 @@ def main(snakemake):
         print(f"training_self_hits: replaced {changed} residue(s) DIAMOND does "
               f"not accept", file=sys.stderr)
 
+    if not any(line.startswith(">") for line in
+               query.read_text(encoding="utf-8").splitlines()):
+        # DIAMOND exits 1 on an empty input ("Input file seems to be empty"),
+        # which would fail a whole run over a genome that simply offered no
+        # training candidates. No proteins means no self hits, which is a
+        # result, not an error.
+        Path(snakemake.output.hits).write_text("", encoding="utf-8")
+        query.unlink(missing_ok=True)
+        print("training_self_hits: no training candidates, so no self hits.",
+              file=sys.stderr)
+        return
+
     database = Path(str(snakemake.output.hits) + ".dmnd")
     run(["diamond", "makedb", "--in", query.as_posix(),
          "-d", database.as_posix(), "--quiet"], log=snakemake.log[0])
