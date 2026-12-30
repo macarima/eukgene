@@ -512,3 +512,11 @@ proposed nothing. `combine_summary.json` carries:
 
 `used: true` with the count where it did train, and `null` where AUGUSTUS was
 not among the active predictors.
+
+Two more places reach the same floor. The reported count is taken before
+training's own filtering, so genes that do not translate and genes `etraining`
+refuses drop it further; both checks raise `TooFew`, which the wrapper catches
+and reports with the count that was actually left. And with no training
+candidates at all, `diamond makedb` exits 1 on an empty input, so DIAMOND is
+not called and the self-hit table is written empty: no proteins means no self
+hits, which is a result rather than an error.

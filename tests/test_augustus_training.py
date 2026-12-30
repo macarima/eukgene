@@ -181,6 +181,13 @@ def test_too_few_training_genes_does_not_fail_the_run(tmp_path, monkeypatch):
     train_called = []
     stub = type(sys)("train_augustus")
     stub.MIN_GENES = 50
+
+    class TooFew(SystemExit):
+        def __init__(self, left, message):
+            super().__init__(message)
+            self.left = left
+
+    stub.TooFew = TooFew
     stub.train = lambda *a, **k: train_called.append(a)
     monkeypatch.setitem(sys.modules, "train_augustus", stub)
     import importlib
@@ -220,3 +227,72 @@ def test_too_few_training_genes_does_not_fail_the_run(tmp_path, monkeypatch):
                               hints=None),
         wildcards=SimpleNamespace(chunk="1", sample="s")))
     assert chunk.read_text() == "##gff-version 3\n"
+
+
+def test_training_that_filters_below_the_floor_is_the_same_outcome(tmp_path,
+                                                                   monkeypatch):
+    """The report's count is before training's own filtering.
+
+    Genes that do not translate, and genes etraining refuses, are found only
+    once AUGUSTUS looks at them, so a count just over the floor can fall under
+    it mid-training. That must end the way the other case does, not with a dead
+    run -- and the report must carry the count that was actually left.
+    """
+    sys.modules.pop("augustus_train", None)
+    stub = type(sys)("train_augustus")
+    stub.MIN_GENES = 50
+
+    class TooFew(SystemExit):
+        def __init__(self, left, message):
+            super().__init__(message)
+            self.left = left
+
+    stub.TooFew = TooFew
+
+    def train(*a, **k):
+        Path(a[2]).mkdir(parents=True, exist_ok=True)  # half-built config
+        raise TooFew(41, "etraining accepts only 41 of 63 training genes")
+
+    stub.train = train
+    monkeypatch.setitem(sys.modules, "train_augustus", stub)
+    import importlib
+
+    augustus_train = importlib.import_module("augustus_train")
+    report = tmp_path / "training_genes.json"
+    report.write_text('{"training_genes": 63}', encoding="utf-8")
+    out = type("Out", (), {"__getitem__": lambda self, i: str(tmp_path / "config"),
+                           "status": str(tmp_path / "trained.json")})()
+    augustus_train.main(SimpleNamespace(
+        input=SimpleNamespace(report=str(report), genes="g.gff3", genome="g.fa",
+                              get=lambda k, d=None: None),
+        params=SimpleNamespace(get=lambda k, d=None: d),
+        threads=1, output=out))
+
+    state = json.loads(Path(out.status).read_text())
+    assert state["used"] is False
+    assert state["training_genes"] == 41, "the count left, not the count reported"
+    assert json.loads(
+        (tmp_path / "config" / "not_trained.json").read_text())["training_genes"] == 41
+
+
+def test_no_training_candidates_does_not_fail_diamond(tmp_path):
+    """DIAMOND exits 1 on an empty input; no proteins means no self hits."""
+    sys.path.insert(0, str(SCRIPTS))
+    import training_self_hits
+
+    proteins = tmp_path / "candidates.faa"
+    proteins.write_text("", encoding="utf-8")
+    hits = tmp_path / "self.tsv"
+    called = []
+    training_self_hits.run = lambda *a, **k: called.append(a)
+    try:
+        training_self_hits.main(SimpleNamespace(
+            input=SimpleNamespace(proteins=str(proteins)),
+            output=SimpleNamespace(hits=str(hits)),
+            log=[str(tmp_path / "log")], threads=1))
+    finally:
+        importlib_reload = __import__("importlib").reload
+        importlib_reload(training_self_hits)
+
+    assert called == [], "DIAMOND must not be called with no proteins"
+    assert hits.read_text() == ""

@@ -19,7 +19,22 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from train_augustus import MIN_GENES, train  # noqa: E402
+from train_augustus import MIN_GENES, TooFew, train  # noqa: E402
+
+
+def not_trained(out_dir, status, count, reason):
+    """Mark the directory, write the report, and let the run go on."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "not_trained.json").write_text(
+        json.dumps({"training_genes": count, "reason": reason}, indent=2)
+        + "\n", encoding="utf-8")
+    status.write_text(json.dumps({"training_genes": count, "used": False,
+                                  "reason": reason}, indent=2) + "\n",
+                      encoding="utf-8")
+    print(f"WARNING: {reason}. AUGUSTUS is not trained and contributes no "
+          f"candidates; the run finishes on the other predictors. Fewer genes "
+          f"than this is usually few reads or a small genome, not a broken "
+          f"run.", file=sys.stderr)
 
 
 def main(snakemake):
@@ -29,26 +44,24 @@ def main(snakemake):
     status = Path(snakemake.output.status)
 
     if count < MIN_GENES:
-        out_dir.mkdir(parents=True, exist_ok=True)
-        reason = (f"{count} training genes, below AUGUSTUS's floor of "
-                  f"{MIN_GENES}")
-        (out_dir / "not_trained.json").write_text(
-            json.dumps({"training_genes": count, "reason": reason}, indent=2)
-            + "\n", encoding="utf-8")
-        status.write_text(json.dumps({"training_genes": count, "used": False,
-                                      "reason": reason}, indent=2) + "\n",
-                          encoding="utf-8")
-        print(f"WARNING: {reason}. AUGUSTUS is not trained and contributes no "
-              f"candidates; the run finishes on the other predictors. Fewer "
-              f"genes than this is usually few reads or a small genome, not a "
-              f"broken run.", file=sys.stderr)
+        not_trained(out_dir, status, count,
+                    f"{count} training genes, below AUGUSTUS's floor of "
+                    f"{MIN_GENES}")
         return
 
-    train(snakemake.input.genes, snakemake.input.genome, str(out_dir),
-          neighbours=snakemake.input.get("neighbours"),
-          config=snakemake.params.get("config"),
-          threads=snakemake.threads,
-          rounds=int(snakemake.params.get("rounds", 0)))
+    try:
+        train(snakemake.input.genes, snakemake.input.genome, str(out_dir),
+              neighbours=snakemake.input.get("neighbours"),
+              config=snakemake.params.get("config"),
+              threads=snakemake.threads,
+              rounds=int(snakemake.params.get("rounds", 0)))
+    except TooFew as few:
+        # The count in the report is before training's own filtering: genes
+        # that do not translate, and genes etraining will not take, are found
+        # only once it looks at them. So the floor can be reached here too,
+        # with a directory already half built -- which the marker overrides.
+        not_trained(out_dir, status, few.left, str(few))
+        return
     status.write_text(json.dumps({"training_genes": count, "used": True},
                                  indent=2) + "\n", encoding="utf-8")
 
