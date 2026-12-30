@@ -44,6 +44,15 @@ def build_command(fasta, gff3, *, config_dir, hints=None, species="target",
 def main(snakemake):
     out_gff3 = Path(snakemake.output.gff3)
     out_gff3.parent.mkdir(parents=True, exist_ok=True)
+
+    marker = Path(snakemake.input.config_dir) / "not_trained.json"
+    if marker.exists():
+        # Not enough genes to train on; see augustus_train.py. An empty geneset
+        # is the honest contribution, and the run goes on without this slot.
+        out_gff3.write_text("##gff-version 3\n", encoding="utf-8", newline="\n")
+        print(f"augustus: not trained ({marker.read_text().strip()}), so this "
+              f"chunk contributes no candidates.", file=sys.stderr)
+        return
     hints = getattr(snakemake.input, "hints", None)
     if hints and not Path(hints).stat().st_size:
         # An empty hints file is not an error upstream, but passing it says

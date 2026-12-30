@@ -576,7 +576,8 @@ def test_without_rnaseq_the_prediction_is_passed_through_unchanged(tmp_path):
                       "genes_total": 1, "genes_kept": 1,
                       "genes_agreed": 0, "genes_replaced": 0, "genes_added": 0,
                       "isoforms": 0, "candidates": 0, "loci": 0, "support": None,
-                      "evidence": None, "possible_pseudogenes": None}
+                      "evidence": None, "augustus": None,
+                      "possible_pseudogenes": None}
 
 
 def test_several_predictions_are_refused(tmp_path):

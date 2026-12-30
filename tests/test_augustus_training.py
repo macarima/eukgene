@@ -167,3 +167,56 @@ def test_augustus_runs_in_this_runs_own_config_directory():
 ])
 def test_complete_orf(protein, ok):
     assert final.complete_orf(protein) is ok
+
+
+def test_too_few_training_genes_does_not_fail_the_run(tmp_path, monkeypatch):
+    """Hours of alignment and inference must not be lost to AUGUSTUS's floor.
+
+    A non-model organism with few reads reaches that floor by its nature. The
+    directory is marked, AUGUSTUS predicts nothing, and the report says so --
+    which matters, because otherwise a run it sat out looks like a run where it
+    proposed nothing.
+    """
+    sys.modules.pop("augustus_train", None)
+    train_called = []
+    stub = type(sys)("train_augustus")
+    stub.MIN_GENES = 50
+    stub.train = lambda *a, **k: train_called.append(a)
+    monkeypatch.setitem(sys.modules, "train_augustus", stub)
+    import importlib
+
+    augustus_train = importlib.import_module("augustus_train")
+    report = tmp_path / "training_genes.json"
+    report.write_text('{"training_genes": 37}', encoding="utf-8")
+    snake = SimpleNamespace(
+        input=SimpleNamespace(report=str(report), genes="g.gff3",
+                              genome="g.fa",
+                              get=lambda k, d=None: None),
+        params=SimpleNamespace(get=lambda k, d=None: d),
+        threads=1,
+        output=[str(tmp_path / "config")])
+    snake.output = SimpleNamespace(status=str(tmp_path / "trained.json"))
+    snake.output.__getitem__ = lambda self, i: str(tmp_path / "config")
+    # SimpleNamespace has no __getitem__; the script reads output[0] and
+    # output.status, so a small stand-in carries both.
+    snake.output = type("Out", (), {
+        "__getitem__": lambda self, i: str(tmp_path / "config"),
+        "status": str(tmp_path / "trained.json")})()
+    augustus_train.main(snake)
+
+    assert not train_called, "nothing may be trained below the floor"
+    marker = tmp_path / "config" / "not_trained.json"
+    assert json.loads(marker.read_text())["training_genes"] == 37
+    state = json.loads(Path(snake.output.status).read_text())
+    assert state == {"training_genes": 37, "used": False,
+                     "reason": state["reason"]}
+    assert "37" in state["reason"] and "50" in state["reason"]
+
+    # And the chunk rule then writes an empty geneset rather than running.
+    chunk = tmp_path / "part.gff3"
+    augustus_chunk.main(SimpleNamespace(
+        output=SimpleNamespace(gff3=str(chunk)),
+        input=SimpleNamespace(fasta="c.fa", config_dir=str(tmp_path / "config"),
+                              hints=None),
+        wildcards=SimpleNamespace(chunk="1", sample="s")))
+    assert chunk.read_text() == "##gff-version 3\n"
