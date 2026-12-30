@@ -36,12 +36,24 @@ The target is a computer with at least 16 GB of memory. The full plan is in
 
 ## Workflow
 
-![eukgene workflow: genome, RNA-seq and protein inputs, evidence combination by a learned selector, and the final gene annotation](docs/images/workflow.svg)
+![eukgene workflow: gene prediction with Tiberius, Vipsania and optionally AUGUSTUS, evidence from RNA-seq and proteins, evidence combination, and the final gene annotation](docs/images/workflow.svg)
 
-This is the workflow planned for the first release. With RNA-seq, a second
-predictor, [Vipsania](docs/predictors.md), also supplies candidate genes; it is
-not in the diagram yet. Protein evidence is used only together with RNA-seq;
-without RNA-seq, the Tiberius prediction is the result.
+This is the workflow planned for the first release.
+
+* **Predictors.** Tiberius and [Vipsania](docs/predictors.md) each use their own
+  clade model. Vipsania runs only with RNA-seq. For an organism that no Tiberius
+  model fits, Tiberius can be turned off; the app then needs RNA-seq.
+* **[AUGUSTUS](docs/augustus.md) is optional and off by default.** It learns from
+  the genes this run is surest of, so it needs RNA-seq. It finds some genes the
+  others miss, but precision fell in every genome measured so far.
+* **The evidence decides.** At each locus, the structure with the most introns
+  confirmed by reads or proteins is chosen. A
+  [learned selector](docs/combine.md) decides ties and loci where nothing is
+  confirmed.
+* **Proteins** are used only together with RNA-seq. With them, a gene whose every
+  protein alignment is broken by a frameshift or a stop codon is marked as a
+  possible pseudogene, and it stays in the result.
+* **Without RNA-seq**, the Tiberius prediction is the result.
 
 ## Layout
 
@@ -76,8 +88,9 @@ two F1 points short. See `docs/evaluation.md`.
 
 * **Eukaryotes only.** Prokaryotes have almost no introns, so a splice model is
   pointless and Prodigal already saturates that space.
-* **The app is inference-only on every platform.** Training lives in a separate
-  distribution so CUDA never enters the user's install path.
+* **The app never trains a neural network.** That lives in a separate
+  distribution so CUDA never enters the user's install path. The optional
+  AUGUSTUS is trained during the run, on the CPU.
 * **Supported hardware runs from a high-end laptop to a gaming desktop.**
   Clusters are out of scope. CPU-only is the floor and must always work; an
   NVIDIA GPU is an optional accelerator that is detected and used when present.
@@ -94,7 +107,7 @@ two F1 points short. See `docs/evaluation.md`.
 
 ## License
 
-The code is MIT, matching Tiberius. Bundled tools keep their own licenses, and
-DIAMOND is GPL-3.0; see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+The code is MIT, matching Tiberius. Bundled tools keep their own licenses:
+DIAMOND is GPL-3.0 and AUGUSTUS is Artistic-1.0; see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 Everything is public; funding is by sponsorship, with a Zenodo DOI planned, since
 citation works better than sponsorship for academic tools.
