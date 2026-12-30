@@ -96,6 +96,7 @@ pub fn write_config(s: &Settings, genome: &Path, bases: u64) -> std::io::Result<
         "io": {"export_dir": posix(&s.output)},
         "hardware": {"gpu": false},
         "evaluate": off,
+        // How the combine step chooses is the workflow's default, so "selector" is not set here.
         // RNA-seq changes the genes only when the combine step is on, and that step needs Vipsania's prediction too.
         "predictors": {"active": s.predictors(), "vipsania": {"model": s.vipsania}},
         // Proteins only act on candidates that RNA-seq brings. DIAMOND is GPL-3, so it runs only when it has a use.

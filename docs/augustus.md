@@ -46,6 +46,10 @@ matrices, prokaryotes.
   long with hints from RNA-seq (one 0.1 Mb piece of the fly genome, on a slow
   cloud machine). `--cpus` does nothing on Windows, so the sequences or pieces of
   them have to be run as separate processes.
+* A whole genome is much faster than that piece suggests: a copepod of 191 Mb took
+  10 minutes on an i9-14900K with hints, training included. That is one run. The
+  longest chromosome (18.1 Mb) took 9 min 20 s on its core and set the total; 13
+  processes together used at most 7.7 GB.
 
 Not tested: `--CRF=1` training, untranslated regions of a new species, accuracy
 on a real new species.
