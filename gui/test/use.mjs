@@ -10,9 +10,13 @@ const out = path.resolve(import.meta.dirname, "out");
 const work = path.join(process.env.TEMP, "효모 게놈, 시험");
 fs.mkdirSync(out, { recursive: true });
 fs.mkdirSync(work, { recursive: true });
-const answer = await fetch("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore&id=NC_001133.9&rettype=fasta");
-const fasta = await answer.text();
-if (!fasta.startsWith(">NC_001133")) throw new Error("no genome: " + fasta.slice(0, 200));
+async function download(what) {
+  const answer = await fetch("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore&" + what);
+  const text = await answer.text();
+  if (!answer.ok || !text.startsWith(">")) throw new Error("no sequence: " + text.slice(0, 200));
+  return text;
+}
+const fasta = await download("id=NC_001133.9&rettype=fasta");
 fs.writeFileSync(path.join(work, "chr1.fa.gz"), zlib.gzipSync(fasta));
 
 const exe = path.join(process.env.LOCALAPPDATA, "Eukgene Studio", "eukgene-studio.exe");
@@ -67,17 +71,20 @@ function checkOneThread(seen) {
   }
 }
 
-/** Read pairs of 2 x 100 bases, evenly along each coding sequence, to a depth of about 20. */
-function makeReads(gff, genome) {
-  const other = { A: "T", C: "G", G: "C", T: "A", N: "N" };
-  const reverse = (s) => [...s].reverse().map((c) => other[c] ?? "N").join("");
+const other = { A: "T", C: "G", G: "C", T: "A", N: "N" };
+const reverse = (s) => [...s].reverse().map((c) => other[c] ?? "N").join("");
+/** The coding sequences of a GFF3 file, without introns. */
+function codingSequences(gff, genome) {
   const parts = {};
   for (const f of fs.readFileSync(gff, "utf8").split("\n").map((l) => l.split("\t")))
     if (f[2] === "CDS") (parts[/Parent=([^;]+)/.exec(f[8])[1]] ??= []).push([Number(f[3]), Number(f[4])]);
+  return Object.values(parts).map((cds) => cds.sort((a, b) => a[0] - b[0]).map(([from, to]) => genome.slice(from - 1, to)).join(""));
+}
+/** Read pairs of 2 x 100 bases, evenly along each sequence, to a depth of about 20. */
+function makeReads(sequences, name) {
   const pairs = [[], []];
   let n = 0;
-  for (const cds of Object.values(parts)) {
-    const s = cds.sort((a, b) => a[0] - b[0]).map(([from, to]) => genome.slice(from - 1, to)).join("");
+  for (const s of sequences) {
     const length = Math.min(250, s.length);
     for (let i = 0; ; i += 10) {
       const at = Math.min(i, s.length - length);
@@ -88,7 +95,7 @@ function makeReads(gff, genome) {
       if (at < i || at === s.length - length) break;
     }
   }
-  pairs.forEach((p, k) => fs.writeFileSync(path.join(work, `rna_${k + 1}.fq.gz`), zlib.gzipSync(p.join(""))));
+  pairs.forEach((p, k) => fs.writeFileSync(path.join(work, `${name}_${k + 1}.fq.gz`), zlib.gzipSync(p.join(""))));
 }
 
 try {
@@ -125,7 +132,7 @@ try {
   await checkResult("yeast");
 
   // Again with evidence: reads and proteins made from the genes just found.
-  makeReads(path.join(work, "yeast", "final.gff3"), fasta.replace(/^>.*$/m, "").replace(/\s/g, "").toUpperCase());
+  makeReads(codingSequences(path.join(work, "yeast", "final.gff3"), fasta.replace(/^>.*$/m, "").replace(/\s/g, "").toUpperCase()), "rna");
   await page.click("#nav-new");
   if (await page.inputValue("#genome") || await page.inputValue("#group")) throw new Error("the last analysis is still in the form");
   await page.selectOption("#group", "fungi");
@@ -137,6 +144,7 @@ try {
   await page.waitForFunction(() => document.querySelector("#genome-info").textContent.includes("0.2 Mb"));
   await page.evaluate(([reads, proteins]) => { window.eukgene.addReads(reads); return window.eukgene.addProteins([proteins]); },
     [[path.join(work, "rna_2.fq.gz"), path.join(work, "rna_1.fq.gz")], path.join(work, "yeast", "proteins.fa")]);
+  await page.check("#augustus");
   await page.selectOption("#threads", "1");
   await picture("5-evidence");
   await page.click("#start");
@@ -156,31 +164,40 @@ try {
   const cited = fs.readFileSync(path.join(work, "yeast_rna", "citations.bib"), "utf8").toLowerCase();
   for (const tool of ["vipsania", "diamond"]) if (!cited.includes(tool)) throw new Error(tool + " did not run");
 
+  // Baker's yeast has too few introns to train AUGUSTUS; the result has to say so.
+  console.log(await page.textContent("#untrained"));
+  if (summary.augustus?.used !== false || !await page.isVisible("#untrained")) throw new Error("the result does not say that AUGUSTUS was not used");
+
   // A group without a Tiberius model: only Vipsania, and only with reads.
+  // Half of the genes of fission yeast have introns, enough to train AUGUSTUS.
+  const pombe = "id=NC_003421.2&seq_start=100001&seq_stop=1300000&rettype=";
+  fs.writeFileSync(path.join(work, "pombe.fa"), await download(pombe + "fasta"));
+  makeReads((await download(pombe + "fasta_cds_na")).split(/^>.*$/m).map((s) => s.replace(/\s/g, "").toUpperCase()).filter((s) => s.length >= 100), "pombe");
   await page.click("#nav-new");
-  await page.fill("#genome", path.join(work, "chr1.fa"));
+  await page.fill("#genome", path.join(work, "pombe.fa"));
   await page.dispatchEvent("#genome", "change");
-  await page.waitForFunction(() => document.querySelector("#genome-info").textContent.includes("0.2 Mb"));
+  await page.waitForFunction(() => document.querySelector("#genome-info").textContent.includes("1.2 Mb"));
   await page.selectOption("#group", "nematoda");
   if (await page.inputValue("#model") || !await page.isVisible("#needs-reads")) throw new Error("Tiberius is not off for nematodes");
   await page.selectOption("#vipsania", "Fungi");
-  await page.fill("#name", "yeast_alone");
-  await page.evaluate((reads) => window.eukgene.addReads(reads), [path.join(work, "rna_1.fq.gz"), path.join(work, "rna_2.fq.gz")]);
+  await page.fill("#name", "pombe");
+  await page.evaluate((reads) => window.eukgene.addReads(reads), [path.join(work, "pombe_1.fq.gz"), path.join(work, "pombe_2.fq.gz")]);
   if (await page.isVisible("#needs-reads")) throw new Error("still asks for reads");
   await page.check("#augustus");
   await page.selectOption("#threads", "");
   await page.click("#start");
   await page.waitForSelector("#progress:not([hidden])", minutes(1));
-  await page.waitForSelector("#result:not([hidden]), #resume-options:not([hidden])", minutes(40));
+  await page.waitForSelector("#result:not([hidden]), #resume-options:not([hidden])", minutes(60));
   if (await page.isVisible("#resume")) throw new Error("the run without Tiberius failed");
   await page.waitForTimeout(5000);
   await picture("7-without-tiberius");
-  await checkResult("yeast_alone");
-  if (fs.existsSync(path.join(work, "yeast_alone", "work", "yeast_alone", "predict", "tiberius"))) throw new Error("Tiberius ran");
-  // One small chromosome may have too few genes to train on; the app has to say so then.
-  const { augustus } = JSON.parse(fs.readFileSync(path.join(work, "yeast_alone", "work", "yeast_alone", "combine_summary.json"), "utf8"));
-  console.log("AUGUSTUS:", JSON.stringify(augustus), await page.textContent("#untrained"));
-  if (!augustus || await page.isVisible("#untrained") === augustus.used) throw new Error("the result does not say what AUGUSTUS did");
+  await checkResult("pombe");
+  if (fs.existsSync(path.join(work, "pombe", "work", "pombe", "predict", "tiberius"))) throw new Error("Tiberius ran");
+  const { augustus } = JSON.parse(fs.readFileSync(path.join(work, "pombe", "work", "pombe", "combine_summary.json"), "utf8"));
+  const found = fs.readFileSync(path.join(work, "pombe", "work", "pombe", "predict", "augustus", "prediction.gff3"), "utf8").split("\tgene\t").length - 1;
+  console.log("AUGUSTUS:", JSON.stringify(augustus), found, "genes predicted");
+  if (!augustus?.used || !(found > 100) || await page.isVisible("#untrained")) throw new Error("AUGUSTUS was not used");
+  if (!fs.readFileSync(path.join(work, "pombe", "citations.bib"), "utf8").toLowerCase().includes("augustus")) throw new Error("AUGUSTUS is not cited");
 } catch (e) {
   await picture("failed").catch(() => {});
   console.log(await page.evaluate(() => document.querySelector("#setup-log").textContent.slice(-3000) + "\n----\n" + document.querySelector("#log").textContent.slice(-6000)));
