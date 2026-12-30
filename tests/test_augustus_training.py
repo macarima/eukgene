@@ -167,3 +167,180 @@ def test_augustus_runs_in_this_runs_own_config_directory():
 ])
 def test_complete_orf(protein, ok):
     assert final.complete_orf(protein) is ok
+
+
+def test_too_few_training_genes_does_not_fail_the_run(tmp_path, monkeypatch):
+    """Hours of alignment and inference must not be lost to AUGUSTUS's floor.
+
+    A non-model organism with few reads reaches that floor by its nature. The
+    directory is marked, AUGUSTUS predicts nothing, and the report says so --
+    which matters, because otherwise a run it sat out looks like a run where it
+    proposed nothing.
+    """
+    sys.modules.pop("augustus_train", None)
+    train_called = []
+    stub = type(sys)("train_augustus")
+    stub.MIN_GENES = 50
+
+    class TooFew(SystemExit):
+        def __init__(self, left, message):
+            super().__init__(message)
+            self.left = left
+
+    stub.TooFew = TooFew
+    stub.train = lambda *a, **k: train_called.append(a)
+    monkeypatch.setitem(sys.modules, "train_augustus", stub)
+    import importlib
+
+    augustus_train = importlib.import_module("augustus_train")
+    report = tmp_path / "training_genes.json"
+    report.write_text('{"training_genes": 37}', encoding="utf-8")
+    snake = SimpleNamespace(
+        input=SimpleNamespace(report=str(report), genes="g.gff3",
+                              genome="g.fa",
+                              get=lambda k, d=None: None),
+        params=SimpleNamespace(get=lambda k, d=None: d),
+        threads=1,
+        output=[str(tmp_path / "config")])
+    snake.output = SimpleNamespace(status=str(tmp_path / "trained.json"))
+    snake.output.__getitem__ = lambda self, i: str(tmp_path / "config")
+    # SimpleNamespace has no __getitem__; the script reads output[0] and
+    # output.status, so a small stand-in carries both.
+    snake.output = type("Out", (), {
+        "__getitem__": lambda self, i: str(tmp_path / "config"),
+        "status": str(tmp_path / "trained.json")})()
+    augustus_train.main(snake)
+
+    assert not train_called, "nothing may be trained below the floor"
+    marker = tmp_path / "config" / "not_trained.json"
+    assert json.loads(marker.read_text())["training_genes"] == 37
+    state = json.loads(Path(snake.output.status).read_text())
+    assert state == {"training_genes": 37, "used": False,
+                     "reason": state["reason"]}
+    assert "37" in state["reason"] and "50" in state["reason"]
+
+    # And the chunk rule then writes an empty geneset rather than running.
+    chunk = tmp_path / "part.gff3"
+    augustus_chunk.main(SimpleNamespace(
+        output=SimpleNamespace(gff3=str(chunk)),
+        input=SimpleNamespace(fasta="c.fa", config_dir=str(tmp_path / "config"),
+                              hints=None),
+        wildcards=SimpleNamespace(chunk="1", sample="s")))
+    assert chunk.read_text() == "##gff-version 3\n"
+
+
+def test_training_that_filters_below_the_floor_is_the_same_outcome(tmp_path,
+                                                                   monkeypatch):
+    """The report's count is before training's own filtering.
+
+    Genes that do not translate, and genes etraining refuses, are found only
+    once AUGUSTUS looks at them, so a count just over the floor can fall under
+    it mid-training. That must end the way the other case does, not with a dead
+    run -- and the report must carry the count that was actually left.
+    """
+    sys.modules.pop("augustus_train", None)
+    stub = type(sys)("train_augustus")
+    stub.MIN_GENES = 50
+
+    class TooFew(SystemExit):
+        def __init__(self, left, message):
+            super().__init__(message)
+            self.left = left
+
+    stub.TooFew = TooFew
+
+    def train(*a, **k):
+        Path(a[2]).mkdir(parents=True, exist_ok=True)  # half-built config
+        raise TooFew(41, "etraining accepts only 41 of 63 training genes")
+
+    stub.train = train
+    monkeypatch.setitem(sys.modules, "train_augustus", stub)
+    import importlib
+
+    augustus_train = importlib.import_module("augustus_train")
+    report = tmp_path / "training_genes.json"
+    report.write_text('{"training_genes": 63}', encoding="utf-8")
+    out = type("Out", (), {"__getitem__": lambda self, i: str(tmp_path / "config"),
+                           "status": str(tmp_path / "trained.json")})()
+    augustus_train.main(SimpleNamespace(
+        input=SimpleNamespace(report=str(report), genes="g.gff3", genome="g.fa",
+                              get=lambda k, d=None: None),
+        params=SimpleNamespace(get=lambda k, d=None: d),
+        threads=1, output=out))
+
+    state = json.loads(Path(out.status).read_text())
+    assert state["used"] is False
+    assert state["training_genes"] == 41, "the count left, not the count reported"
+    assert json.loads(
+        (tmp_path / "config" / "not_trained.json").read_text())["training_genes"] == 41
+
+
+def test_no_training_candidates_does_not_fail_diamond(tmp_path):
+    """DIAMOND exits 1 on an empty input; no proteins means no self hits."""
+    sys.path.insert(0, str(SCRIPTS))
+    import training_self_hits
+
+    proteins = tmp_path / "candidates.faa"
+    proteins.write_text("", encoding="utf-8")
+    hits = tmp_path / "self.tsv"
+    called = []
+    training_self_hits.run = lambda *a, **k: called.append(a)
+    try:
+        training_self_hits.main(SimpleNamespace(
+            input=SimpleNamespace(proteins=str(proteins)),
+            output=SimpleNamespace(hits=str(hits)),
+            log=[str(tmp_path / "log")], threads=1))
+    finally:
+        importlib_reload = __import__("importlib").reload
+        importlib_reload(training_self_hits)
+
+    assert called == [], "DIAMOND must not be called with no proteins"
+    assert hits.read_text() == ""
+
+
+def test_cds_segments_may_share_an_id(tmp_path):
+    """A CDS of several segments is one feature on several lines.
+
+    GFF3 says those lines share an ID, and AUGUSTUS writes them that way.
+    Counting them as collisions refused a correct annotation; a real
+    cross-chunk collision still shows, because gene and mRNA ids collide too.
+    """
+    sys.path.insert(0, str(SCRIPTS))
+    import predict_gather
+
+    part = tmp_path / "0000.gff3"
+    part.write_text(
+        "##gff-version 3\n"
+        "c1\ta\tgene\t1\t900\t.\t+\t.\tID=g1\n"
+        "c1\ta\tmRNA\t1\t900\t.\t+\t.\tID=g1.t1;Parent=g1\n"
+        "c1\ta\tCDS\t1\t300\t.\t+\t0\tID=g1.t1.cds;Parent=g1.t1\n"
+        "c1\ta\tCDS\t601\t900\t.\t+\t0\tID=g1.t1.cds;Parent=g1.t1\n",
+        encoding="utf-8")
+    features, duplicates = predict_gather.merge(
+        [str(part)], tmp_path / "out.gff3", ["0000"])
+    assert duplicates == {}
+    assert features == 4
+
+    clash = tmp_path / "0001.gff3"
+    clash.write_text("##gff-version 3\n"
+                     "c1\ta\tgene\t1\t900\t.\t+\t.\tID=g1\n", encoding="utf-8")
+    _, duplicates = predict_gather.merge(
+        [str(part), str(clash)], tmp_path / "out2.gff3", ["0000", "0001"])
+    assert set(duplicates) == {"g1"}, "a real collision must still be caught"
+
+
+def test_a_predictor_without_genes_has_no_protein_hits(tmp_path, monkeypatch):
+    """An untrained AUGUSTUS proposes nothing, and DIAMOND exits 1 on nothing."""
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    import diamond_search
+
+    called = []
+    monkeypatch.setattr(diamond_search, "run", lambda *a, **k: called.append(a))
+    (tmp_path / "candidates.faa").write_text("", encoding="utf-8")
+    hits = tmp_path / "dmd.tsv"
+    diamond_search.main(SimpleNamespace(
+        input=SimpleNamespace(proteins=str(tmp_path / "candidates.faa"), db="db.dmnd"),
+        output=SimpleNamespace(hits=str(hits)), config={}, log=["log"], threads=1))
+    assert called == [] and hits.read_text() == ""
+    import _combine_core
+    assert _combine_core.read_diamond(hits) == {}, "the combiner takes the empty table"

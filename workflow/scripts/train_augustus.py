@@ -171,6 +171,21 @@ def make_records(kept, others, genome):
 
 # ------------------------------------------------------------------ programs
 
+class TooFew(SystemExit):
+    """Not enough genes left to learn anything from.
+
+    A kind of its own, and not a bare SystemExit, because a caller that is a
+    step of a longer run has to tell "too little to train on" -- which a small
+    genome or a non-model organism with few reads reaches by its nature --
+    apart from a tool that broke. `left` is the count after the filtering that
+    found out, so a report can say how far short it fell.
+    """
+
+    def __init__(self, left, message):
+        super().__init__(message)
+        self.left = left
+
+
 class Failed(SystemExit):
     """A program stopped with an error."""
 
@@ -395,8 +410,8 @@ def train(genes, genome, out, neighbours=None, config=None, threads=1, rounds=0)
     left_out = ", ".join(f"{n} {why}" for why, n in sorted(dropped.items())) or "none"
     print(f"{count} training genes; left out: {left_out}", file=sys.stderr)
     if count < MIN_GENES:
-        raise SystemExit(f"{count} usable training genes. AUGUSTUS needs at least {MIN_GENES}, "
-                         f"better {FEW_GENES} or more.")
+        raise TooFew(count, f"{count} usable training genes. AUGUSTUS needs at least "
+                            f"{MIN_GENES}, better {FEW_GENES} or more.")
     # Also around the genes that were left out, which are genes all the same.
     others = read_genes(neighbours) if neighbours else {}
     for name, found in given.items():
@@ -410,7 +425,8 @@ def train(genes, genome, out, neighbours=None, config=None, threads=1, rounds=0)
         aug = Augustus(Path(out).resolve(), work)
         records = drop_bad(aug, records)
         if len(records) < MIN_GENES:
-            raise SystemExit(f"etraining accepts only {len(records)} of {count} training genes")
+            raise TooFew(len(records), f"etraining accepts only {len(records)} of {count} "
+                                       f"training genes")
         if len(records) < FEW_GENES:
             print(f"WARNING: only {len(records)} training genes. The authors of AUGUSTUS had not "
                   f"tried fewer than {FEW_GENES}.", file=sys.stderr)

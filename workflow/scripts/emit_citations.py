@@ -81,6 +81,10 @@ def render_plain(registry, names, versions):
 def main(snakemake):
     registry = yaml.safe_load(Path(snakemake.input.registry).read_text())
     rules_run = list(snakemake.params.rules_run)
+    trained = [json.loads(Path(p).read_text(encoding="utf-8"))["used"]
+               for p in getattr(snakemake.input, "augustus", None) or []]
+    if not any(trained):
+        rules_run = [r for r in rules_run if r not in ("augustus_train", "augustus_chunk")]
     versions = {}
     if getattr(snakemake.input, "versions", None):
         versions = json.loads(Path(snakemake.input.versions).read_text())

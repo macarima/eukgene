@@ -66,7 +66,13 @@ def merge(chunk_paths, out_path, expected_chunks=None):
                     continue
                 features += 1
                 match = ID_RE.search(line)
-                if match:
+                # A CDS of several segments is ONE feature written on several
+                # lines, which GFF3 says share an ID -- AUGUSTUS writes them
+                # that way. Counting those as collisions would refuse a correct
+                # annotation, so only the types that must be unique are
+                # counted. A real cross-chunk collision still shows up here,
+                # because gene and mRNA ids collide too when a prefix is missing.
+                if match and line.split("\t")[2] != "CDS":
                     seen[match.group(1)] += 1
                 out.write(line + "\n")
 

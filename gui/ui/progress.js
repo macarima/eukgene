@@ -1,18 +1,19 @@
 // What a run is doing, read from Snakemake's own output.
 const STEP_OF = {
-  import_genome: "import", split_genome: "predict", predict_chunk: "predict", predict_gather: "predict",
+  import_genome: "import", split_genome: "predict", predict_chunk: "predict", predict_gather: "predict", augustus_chunk: "predict",
   rna_trim_pe: "trim", rna_trim_se: "trim", rna_align: "align", rna_align_part: "align", rna_assemble: "assemble",
   combine: "combine", extract_proteins: "export", export_results: "export",
 };
+const CHUNK = new Set(["predict_chunk", "augustus_chunk"]);
 // The rule that ends each step.
 const LAST = { import_genome: "import", rna_align: "align", rna_assemble: "assemble", combine: "combine", export_results: "export" };
 
 export class Progress {
-  constructor(reads, longReads, proteins, tiberius = true) {
+  constructor(reads, longReads, proteins, predictors = reads ? 2 : 1) {
     this.steps = ["import", ...(reads ? [...(longReads ? [] : ["trim"]), "align", "assemble"] : []), "predict", ...(proteins && reads ? ["protein"] : []), "combine", "export"];
     this.state = Object.fromEntries(this.steps.map((s) => [s, "wait"]));
     this.predicting = 0;
-    this.predictors = Number(tiberius) + Number(reads); // Vipsania comes with RNA-seq
+    this.predictors = predictors;
   }
   line(text) {
     // The first one is the cause: what follows only reports that a step failed.
@@ -20,7 +21,7 @@ export class Progress {
     const start = text.match(/^(?:local)?(?:rule|checkpoint) (\w+):$/);
     if (start) {
       const step = /^(prot_|diamond_|candidate_proteins$)/.test(start[1]) ? "protein" : STEP_OF[start[1]];
-      if (start[1] === "predict_chunk") this.predicting++;
+      if (CHUNK.has(start[1])) this.predicting++;
       // A rule that starts means that Snakemake found its inputs done.
       if (step === "align") this.finish("trim");
       if (step === "assemble") this.finish("align");
@@ -29,7 +30,7 @@ export class Progress {
     }
     const end = text.match(/^Finished jobid: \d+ \(Rule: (\w+)\)/);
     if (end) {
-      if (end[1] === "predict_chunk") this.predicting--;
+      if (CHUNK.has(end[1])) this.predicting--;
       if (end[1] === "predict_gather" && --this.predictors === 0) this.finish("predict");
       if (LAST[end[1]]) this.finish(LAST[end[1]]);
     }

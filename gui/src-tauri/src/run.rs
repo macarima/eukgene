@@ -15,6 +15,9 @@ pub struct Settings {
     /// Of Vipsania, which runs only with reads.
     #[serde(default)]
     pub vipsania: String,
+    /// Whether AUGUSTUS is trained on this genome and used too; only with reads.
+    #[serde(default)]
+    pub augustus: bool,
     #[serde(default)]
     pub reads: Vec<PathBuf>,
     #[serde(default)]
@@ -30,12 +33,11 @@ impl Settings {
         self.output.join(&self.name)
     }
 
-    pub fn predictors(&self) -> &'static [&'static str] {
-        match (self.model.is_empty(), self.reads.is_empty()) {
-            (false, true) => &["tiberius"],
-            (false, false) => &["tiberius", "vipsania"],
-            (true, _) => &["vipsania"],
-        }
+    /// In the workflow's order: the first is the one the others are compared with.
+    pub fn predictors(&self) -> Vec<&'static str> {
+        let reads = !self.reads.is_empty();
+        [("tiberius", !self.model.is_empty()), ("vipsania", reads), ("augustus", reads && self.augustus)]
+            .into_iter().filter(|p| p.1).map(|p| p.0).collect()
     }
 
     pub fn uses_proteins(&self) -> bool {
@@ -167,7 +169,7 @@ mod tests {
     use super::*;
 
     fn settings(output: &Path) -> Settings {
-        Settings { name: "yeast_1".into(), output: output.into(), genome: "g.fa".into(), model: "fungi".into(), vipsania: "Fungi".into(),
+        Settings { name: "yeast_1".into(), output: output.into(), genome: "g.fa".into(), model: "fungi".into(), vipsania: "Fungi".into(), augustus: false,
                    reads: vec![], long_reads: false, paired: false, proteins: vec![] }
     }
 
@@ -199,10 +201,10 @@ mod tests {
         assert_eq!(c["combine"]["enabled"], true);
         assert_eq!(c["predictors"]["active"], json!(["tiberius", "vipsania"]));
         assert_eq!(c["predictors"]["vipsania"]["model"], "Fungi");
-        (s.model, s.vipsania) = (String::new(), "Nematoda".into());
+        (s.model, s.vipsania, s.augustus) = (String::new(), "Nematoda".into(), true);
         write_config(&s, Path::new("/x/g.fa"), 1_500_000).unwrap();
         let c: serde_json::Value = serde_json::from_slice(&std::fs::read(s.dir().join("config.yaml")).unwrap()).unwrap();
-        assert_eq!(c["predictors"], json!({"active": ["vipsania"], "vipsania": {"model": "Nematoda"}}));
+        assert_eq!(c["predictors"], json!({"active": ["vipsania", "augustus"], "vipsania": {"model": "Nematoda"}}));
         s.reads.clear();
         assert_eq!(s.check().unwrap_err(), "needs_reads");
         s.model = "fungi".into();

@@ -488,3 +488,65 @@ the summary. `rna_support=` still counts reads alone.
   runs on four CPU cores at 4.75 GiB; the desktop figure is not measured.
 * Trimming on versus off, and `splice:sr` against HISAT2 (docs/rnaseq.md). Both
   were deferred to this stage and both are still open.
+
+## When AUGUSTUS has too little to learn from
+
+AUGUSTUS is trained on this run's own genes, and below its own floor of 50
+usable training genes the numbers it learns mean nothing. That floor is reached
+exactly where the pipeline is most wanted: a small genome, or a non-model
+organism with few reads. Stopping there would throw away hours of alignment and
+inference for a step that was optional to begin with.
+
+So it does not stop. `augustus_train.py` writes `not_trained.json` into the
+config directory instead of training, `augustus_chunk.py` sees the marker and
+writes an empty geneset, and the combiner selects over the candidates that do
+exist. The run finishes; AUGUSTUS simply took no part in it.
+
+That has to be visible, or a run AUGUSTUS sat out looks like a run where it
+proposed nothing. `combine_summary.json` carries:
+
+```json
+"augustus": {"training_genes": 37, "used": false,
+             "reason": "37 training genes, below AUGUSTUS's floor of 50"}
+```
+
+`used: true` with the count where it did train, and `null` where AUGUSTUS was
+not among the active predictors.
+
+Two more places reach the same floor. The reported count is taken before
+training's own filtering, so genes that do not translate and genes `etraining`
+refuses drop it further; both checks raise `TooFew`, which the wrapper catches
+and reports with the count that was actually left. And with no training
+candidates at all, `diamond makedb` exits 1 on an empty input, so DIAMOND is
+not called and the self-hit table is written empty: no proteins means no self
+hits, which is a result rather than an error.
+
+## What AUGUSTUS adds, measured
+
+AUGUSTUS is trained on this run's own genes and joins as another candidate, so
+the question is only what it changes. Same candidate pool otherwise, combine
+step alone, gffcompare v0.12.10 against each genome's reference CDS:
+
+| | exon Sn / Pr / F1 | tx F1 | exact |
+|---|---|---|---|
+| Fungus, Tiberius+Vipsania | 87.7 / 85.3 / **86.5** | 68.9 | 4,644 |
+| &nbsp;&nbsp;+ AUGUSTUS | 87.8 / 85.1 / **86.4** | 68.7 | 4,649 |
+| Fungus, Vipsania only (no Tiberius) | 87.4 / 84.8 / **86.1** | 66.9 | 4,508 |
+| &nbsp;&nbsp;+ AUGUSTUS | 87.7 / 83.1 / **85.3** | 67.0 | 4,549 |
+| *Arabidopsis* chr1+2 | 83.2 / 97.1 / **89.6** | 70.8 | 9,711 |
+| &nbsp;&nbsp;+ AUGUSTUS | 83.4 / 93.6 / **88.2** | 69.2 | 9,769 |
+
+It trained on 4,961 genes in the three-slot fungus run, 2,293 with Tiberius off,
+and 6,923 on *Arabidopsis*; it proposed 6,286, and 12,882 on *Arabidopsis*.
+
+**What it buys is exact structures, and it pays in precision.** Exact matches go
+up in all three (+5, +41, +58) and exon sensitivity never falls, but exon
+precision drops — 1.7 points with Tiberius off, 3.5 on *Arabidopsis*, where
+AUGUSTUS opens 1,076 loci the other candidates did not propose against 96
+without it. Exon F1 falls in two of the three, which the project's own criterion
+("exon F1 must not fall") does not allow.
+
+So AUGUSTUS stays out of `predictors.active` by default. It is a configuration
+away for anyone who wants the extra structures, and the case it was added for —
+an organism with no clade model at all — is not among these three, so the
+default is open to being revisited on that measurement rather than on these.

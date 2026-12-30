@@ -86,7 +86,7 @@ jobs:
         with: {name: installer, path: files}
       - run: |
           version=$(jq -r .version gui/src-tauri/tauri.conf.json)
-          windows/native/diamond_source.sh "files/diamond-source-$version.tar.xz"
+          windows/native/tool_source.sh "files/tool-source-$version.tar.xz"
           (cd files && sha256sum -- * > SHA256SUMS.txt)
           gh release create "v$version" files/* --draft --target "$GITHUB_SHA" \
             --title "Eukgene Studio $version" --notes-file gui/RELEASE_NOTES.md

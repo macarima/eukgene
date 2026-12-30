@@ -21,5 +21,6 @@ tools.mkdir()
 for exe in Path(sys.argv[1]).glob("*.exe"):
     if exe.stem != "Red":  # no licence to redistribute it, see THIRD_PARTY_LICENSES.md
         shutil.copy2(exe, tools)
-if not any(tools.iterdir()):
+shutil.copytree(Path(sys.argv[1]) / "config", tools / "config")  # of AUGUSTUS
+if not any(tools.glob("*.exe")):
     sys.exit(f"no .exe files in {sys.argv[1]}")

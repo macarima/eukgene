@@ -1,6 +1,6 @@
 # AUGUSTUS: training a new species
 
-Checked on 2026-12-30 with AUGUSTUS 3.6.0. The pipeline does not use it yet.
+Checked on 2026-12-30 with AUGUSTUS 3.6.0.
 The two programs run natively on Windows (`windows/native/README.md`). Upstream's
 training steps around them are Perl scripts that also call `cp`, `cat`, `rm` and
 `nice`, so they do not run on a Windows PC as it comes.
