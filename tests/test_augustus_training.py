@@ -327,3 +327,20 @@ def test_cds_segments_may_share_an_id(tmp_path):
     _, duplicates = predict_gather.merge(
         [str(part), str(clash)], tmp_path / "out2.gff3", ["0000", "0001"])
     assert set(duplicates) == {"g1"}, "a real collision must still be caught"
+
+
+def test_a_predictor_without_genes_has_no_protein_hits(tmp_path, monkeypatch):
+    """An untrained AUGUSTUS proposes nothing, and DIAMOND exits 1 on nothing."""
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    import diamond_search
+
+    called = []
+    monkeypatch.setattr(diamond_search, "run", lambda *a, **k: called.append(a))
+    (tmp_path / "candidates.faa").write_text("", encoding="utf-8")
+    hits = tmp_path / "dmd.tsv"
+    diamond_search.main(SimpleNamespace(
+        input=SimpleNamespace(proteins=str(tmp_path / "candidates.faa"), db="db.dmnd"),
+        output=SimpleNamespace(hits=str(hits)), config={}, log=["log"], threads=1))
+    assert called == [] and hits.read_text() == ""
+    import _combine_core
+    assert _combine_core.read_diamond(hits) == {}, "the combiner takes the empty table"
