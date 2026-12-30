@@ -211,6 +211,9 @@ rule citations:
     input:
         registry = "resources/citations.yaml",
         versions = WORK / "report" / "versions.json",
+        # Known only after training: with too few genes AUGUSTUS predicts nothing.
+        augustus = [WORK / s / "augustus" / "trained.json" for s in SAMPLES
+                    if "augustus" in sample_predictors(s)],
     output:
         bib = WORK / "report" / "citations.bib",
         txt = WORK / "report" / "citations.txt",

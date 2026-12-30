@@ -163,6 +163,7 @@ try {
   if (!summary.rnaseq || !(summary.support.full + summary.support.single_exon > 30)) throw new Error("the reads were not used");
   const cited = fs.readFileSync(path.join(work, "yeast_rna", "citations.bib"), "utf8").toLowerCase();
   for (const tool of ["vipsania", "diamond"]) if (!cited.includes(tool)) throw new Error(tool + " did not run");
+  if (cited.includes("augustus")) throw new Error("AUGUSTUS is cited but was not used");
 
   // Baker's yeast has too few introns to train AUGUSTUS; the result has to say so.
   console.log(await page.textContent("#untrained"));
