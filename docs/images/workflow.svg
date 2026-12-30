@@ -1,73 +1,87 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 714" width="960" height="714" role="img" aria-labelledby="t d" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" text-anchor="middle">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1110 730" width="1110" height="730" role="img" aria-labelledby="t d" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" text-anchor="middle">
 <title id="t">eukgene analysis workflow</title>
-<desc id="d">Genome, RNA-seq and protein inputs lead to candidate gene structures and evidence. A learned selector combines them into the final gene annotation. Without RNA-seq, the Tiberius prediction is the final annotation.</desc>
+<desc id="d">Tiberius, Vipsania and optionally AUGUSTUS predict genes, and RNA-seq adds structures from assembled transcripts. At each locus the structure best confirmed by reads and proteins is chosen, and a learned selector decides the rest. Without RNA-seq, the Tiberius prediction is the final annotation.</desc>
 <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#57606a"/></marker></defs>
-<rect x="1" y="1" width="958" height="712" rx="12" fill="#ffffff" stroke="#d0d7de"/>
-<rect x="50" y="30" width="280" height="60" rx="8" fill="#2f6db5" stroke="#2f6db5" stroke-width="1.5"/>
-<text x="190.0" y="56" font-size="16" font-weight="bold" fill="#ffffff">Genome assembly</text>
-<text x="190.0" y="75" font-size="13" fill="#ffffff">FASTA · required</text>
-<rect x="350" y="30" width="280" height="60" rx="8" fill="#2b8558" stroke="#2b8558" stroke-width="1.5"/>
-<text x="490.0" y="56" font-size="16" font-weight="bold" fill="#ffffff">RNA-seq reads</text>
-<text x="490.0" y="75" font-size="13" fill="#ffffff">FASTQ · recommended</text>
-<rect x="650" y="30" width="280" height="60" rx="8" fill="#b86a14" stroke="#b86a14" stroke-width="1.5"/>
-<text x="790.0" y="56" font-size="16" font-weight="bold" fill="#ffffff">Protein sequences</text>
-<text x="790.0" y="75" font-size="13" fill="#ffffff">FASTA, e.g. UniProt · optional</text>
-<rect x="50" y="120" width="280" height="60" rx="8" fill="#e6f0fb" stroke="#2f6db5" stroke-width="1.5"/>
-<text x="190.0" y="146" font-size="16" font-weight="bold" fill="#1f2328">Clade model</text>
-<text x="190.0" y="165" font-size="13" fill="#424a53">matched to the group of organisms</text>
-<rect x="50" y="210" width="280" height="60" rx="8" fill="#e6f0fb" stroke="#2f6db5" stroke-width="1.5"/>
-<text x="190.0" y="236" font-size="16" font-weight="bold" fill="#1f2328">Genome splitting</text>
-<text x="190.0" y="255" font-size="13" fill="#424a53">whole sequences, sized to memory</text>
-<rect x="50" y="300" width="280" height="60" rx="8" fill="#e6f0fb" stroke="#2f6db5" stroke-width="1.5"/>
-<text x="190.0" y="326" font-size="16" font-weight="bold" fill="#1f2328">Tiberius</text>
-<text x="190.0" y="345" font-size="13" fill="#424a53">deep-learning gene prediction</text>
-<rect x="350" y="120" width="280" height="60" rx="8" fill="#e5f5ec" stroke="#2b8558" stroke-width="1.5"/>
-<text x="490.0" y="146" font-size="16" font-weight="bold" fill="#1f2328">fastp</text>
-<text x="490.0" y="165" font-size="13" fill="#424a53">adapter trimming · short reads only</text>
-<rect x="350" y="210" width="280" height="60" rx="8" fill="#e5f5ec" stroke="#2b8558" stroke-width="1.5"/>
-<text x="490.0" y="236" font-size="16" font-weight="bold" fill="#1f2328">minimap2 + samtools</text>
-<text x="490.0" y="255" font-size="13" fill="#424a53">spliced alignment</text>
-<rect x="350" y="300" width="280" height="60" rx="8" fill="#e5f5ec" stroke="#2b8558" stroke-width="1.5"/>
-<text x="490.0" y="326" font-size="16" font-weight="bold" fill="#1f2328">StringTie2</text>
-<text x="490.0" y="345" font-size="13" fill="#424a53">transcript assembly</text>
-<rect x="50" y="390" width="580" height="60" rx="8" fill="#f1f3f5" stroke="#57606a" stroke-width="1.5"/>
-<text x="340.0" y="416" font-size="16" font-weight="bold" fill="#1f2328">Candidate gene structures</text>
-<text x="340.0" y="435" font-size="13" fill="#424a53">Tiberius genes + open reading frames in the transcripts</text>
-<rect x="650" y="375" width="133" height="90" rx="8" fill="#fdf0e0" stroke="#b86a14" stroke-width="1.5"/>
-<text x="716.5" y="407" font-size="16" font-weight="bold" fill="#1f2328">DIAMOND</text>
-<text x="716.5" y="426" font-size="13" fill="#424a53">candidates vs.</text>
-<text x="716.5" y="445" font-size="13" fill="#424a53">known proteins</text>
-<rect x="797" y="375" width="133" height="90" rx="8" fill="#fdf0e0" stroke="#b86a14" stroke-width="1.5"/>
-<text x="863.5" y="407" font-size="16" font-weight="bold" fill="#1f2328">miniprot</text>
-<text x="863.5" y="426" font-size="13" fill="#424a53">proteins aligned</text>
-<text x="863.5" y="445" font-size="13" fill="#424a53">to the genome</text>
+<rect x="1" y="1" width="1108" height="728" rx="12" fill="#ffffff" stroke="#d0d7de"/>
+<rect x="50" y="30" width="440" height="60" rx="8" fill="#2f6db5" stroke="#2f6db5" stroke-width="1.5"/>
+<text x="270.0" y="56" font-size="16" font-weight="bold" fill="#ffffff">Genome assembly</text>
+<text x="270.0" y="75" font-size="13" fill="#ffffff">FASTA · required</text>
+<rect x="520" y="30" width="240" height="60" rx="8" fill="#2b8558" stroke="#2b8558" stroke-width="1.5"/>
+<text x="640.0" y="56" font-size="16" font-weight="bold" fill="#ffffff">RNA-seq reads</text>
+<text x="640.0" y="75" font-size="13" fill="#ffffff">FASTQ · recommended</text>
+<rect x="800" y="30" width="280" height="60" rx="8" fill="#b86a14" stroke="#b86a14" stroke-width="1.5"/>
+<text x="940.0" y="56" font-size="16" font-weight="bold" fill="#ffffff">Protein sequences</text>
+<text x="940.0" y="75" font-size="13" fill="#ffffff">FASTA, e.g. UniProt · optional</text>
+<rect x="50" y="120" width="440" height="60" rx="8" fill="#e6f0fb" stroke="#2f6db5" stroke-width="1.5"/>
+<text x="270.0" y="146" font-size="16" font-weight="bold" fill="#1f2328">Genome splitting</text>
+<text x="270.0" y="165" font-size="13" fill="#424a53">whole sequences, sized to memory</text>
+<rect x="50" y="210" width="280" height="135" rx="8" fill="#f6f9fd" stroke="#2f6db5" stroke-width="1.5"/>
+<text x="190" y="233" font-size="13" font-weight="bold" fill="#1f2328">Deep learning, a clade model for each</text>
+<rect x="60" y="247" width="126" height="86" rx="8" fill="#e6f0fb" stroke="#2f6db5" stroke-width="1.5"/>
+<text x="123.0" y="277" font-size="16" font-weight="bold" fill="#1f2328">Tiberius</text>
+<text x="123.0" y="296" font-size="13" fill="#424a53">on by default,</text>
+<text x="123.0" y="315" font-size="13" fill="#424a53">can be turned off</text>
+<rect x="194" y="247" width="126" height="86" rx="8" fill="#e6f0fb" stroke="#2f6db5" stroke-width="1.5"/>
+<text x="257.0" y="277" font-size="16" font-weight="bold" fill="#1f2328">Vipsania</text>
+<text x="257.0" y="296" font-size="13" fill="#424a53">runs only</text>
+<text x="257.0" y="315" font-size="13" fill="#424a53">with RNA-seq</text>
+<rect x="360" y="245" width="130" height="100" rx="8" fill="#e6f0fb" stroke="#2f6db5" stroke-width="1.5" stroke-dasharray="6 5"/>
+<text x="425.0" y="273" font-size="16" font-weight="bold" fill="#1f2328">AUGUSTUS</text>
+<text x="425.0" y="292" font-size="13" fill="#424a53">optional, trained</text>
+<text x="425.0" y="311" font-size="13" fill="#424a53">on the surest</text>
+<text x="425.0" y="330" font-size="13" fill="#424a53">genes of this run</text>
+<rect x="520" y="120" width="240" height="60" rx="8" fill="#e5f5ec" stroke="#2b8558" stroke-width="1.5"/>
+<text x="640.0" y="146" font-size="16" font-weight="bold" fill="#1f2328">fastp</text>
+<text x="640.0" y="165" font-size="13" fill="#424a53">adapter trimming · short reads only</text>
+<rect x="520" y="210" width="240" height="60" rx="8" fill="#e5f5ec" stroke="#2b8558" stroke-width="1.5"/>
+<text x="640.0" y="236" font-size="16" font-weight="bold" fill="#1f2328">minimap2 + samtools</text>
+<text x="640.0" y="255" font-size="13" fill="#424a53">spliced alignment</text>
+<rect x="520" y="300" width="240" height="60" rx="8" fill="#e5f5ec" stroke="#2b8558" stroke-width="1.5"/>
+<text x="640.0" y="326" font-size="16" font-weight="bold" fill="#1f2328">StringTie2</text>
+<text x="640.0" y="345" font-size="13" fill="#424a53">transcript assembly</text>
+<rect x="50" y="390" width="710" height="60" rx="8" fill="#f1f3f5" stroke="#57606a" stroke-width="1.5"/>
+<text x="405.0" y="416" font-size="16" font-weight="bold" fill="#1f2328">Candidate gene structures</text>
+<text x="405.0" y="435" font-size="13" fill="#424a53">predicted genes + open reading frames in the transcripts</text>
+<rect x="800" y="375" width="133" height="90" rx="8" fill="#fdf0e0" stroke="#b86a14" stroke-width="1.5"/>
+<text x="866.5" y="407" font-size="16" font-weight="bold" fill="#1f2328">DIAMOND</text>
+<text x="866.5" y="426" font-size="13" fill="#424a53">candidates vs.</text>
+<text x="866.5" y="445" font-size="13" fill="#424a53">known proteins</text>
+<rect x="947" y="375" width="133" height="90" rx="8" fill="#fdf0e0" stroke="#b86a14" stroke-width="1.5"/>
+<text x="1013.5" y="407" font-size="16" font-weight="bold" fill="#1f2328">miniprot</text>
+<text x="1013.5" y="426" font-size="13" fill="#424a53">proteins aligned</text>
+<text x="1013.5" y="445" font-size="13" fill="#424a53">to the genome</text>
 <path d="M190 90V118" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
 <path d="M190 180V208" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
-<path d="M190 270V298" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
-<path d="M190 360V388" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
-<path d="M490 90V118" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
-<path d="M490 180V208" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
-<path d="M490 270V298" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
-<path d="M490 360V388" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
-<path d="M716.5 90V373" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
-<path d="M863.5 90V373" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
-<path d="M630 420H648" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
-<rect x="250" y="500" width="680" height="80" rx="8" fill="#efeafa" stroke="#6b4fb3" stroke-width="1.5"/>
-<text x="590.0" y="527" font-size="16" font-weight="bold" fill="#1f2328">Evidence combination: learned selector</text>
-<text x="590.0" y="546" font-size="13" fill="#424a53">scores the candidates at each locus and keeps the most likely structure,</text>
-<text x="590.0" y="565" font-size="13" fill="#424a53">using splice junctions, read coverage and protein matches</text>
-<path d="M490 450V498" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
-<path d="M716.5 465V498" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
-<path d="M863.5 465V498" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
-<rect x="250" y="620" width="320" height="64" rx="8" fill="#6b4fb3" stroke="#6b4fb3" stroke-width="1.5"/>
-<text x="410.0" y="648" font-size="16" font-weight="bold" fill="#ffffff">Final gene annotation</text>
-<text x="410.0" y="667" font-size="13" fill="#ffffff">GFF3 · protein sequences</text>
-<rect x="610" y="620" width="320" height="64" rx="8" fill="#f1f3f5" stroke="#57606a" stroke-width="1.5"/>
-<text x="770.0" y="648" font-size="16" font-weight="bold" fill="#1f2328">Results in the app</text>
-<text x="770.0" y="667" font-size="13" fill="#424a53">genome browser · citation list</text>
-<path d="M410 580V618" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
-<path d="M570 652H608" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
-<path d="M50 330H26V652H248" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)" stroke-dasharray="6 5"/>
+<path d="M425 180V243" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M330 295H358" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M520 255H492" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M190 345V388" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M425 345V388" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M640 90V118" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M640 180V208" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M640 270V298" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M640 360V388" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M866.5 90V373" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M1013.5 90V373" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M760 432H798" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M866.5 465V498" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M1013.5 465V498" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M640 450V498" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M760 240H779V498" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M450 580V618" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M670 660H708" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)"/>
+<rect x="270" y="500" width="810" height="80" rx="8" fill="#efeafa" stroke="#6b4fb3" stroke-width="1.5"/>
+<text x="675.0" y="527" font-size="16" font-weight="bold" fill="#1f2328">Evidence combination</text>
+<text x="675.0" y="546" font-size="13" fill="#424a53">at each locus, the structure with the most introns confirmed by reads or proteins is chosen;</text>
+<text x="675.0" y="565" font-size="13" fill="#424a53">a learned selector decides ties and loci without confirmed introns</text>
+<rect x="270" y="620" width="400" height="80" rx="8" fill="#6b4fb3" stroke="#6b4fb3" stroke-width="1.5"/>
+<text x="470.0" y="647" font-size="16" font-weight="bold" fill="#ffffff">Final gene annotation</text>
+<text x="470.0" y="666" font-size="13" fill="#ffffff">GFF3 · protein sequences</text>
+<text x="470.0" y="685" font-size="13" fill="#ffffff">possible pseudogenes marked when proteins are given</text>
+<rect x="710" y="620" width="370" height="80" rx="8" fill="#f1f3f5" stroke="#57606a" stroke-width="1.5"/>
+<text x="895.0" y="656" font-size="16" font-weight="bold" fill="#1f2328">Results in the app</text>
+<text x="895.0" y="675" font-size="13" fill="#424a53">genome browser · citation list</text>
+<path d="M50 290H26V660H268" fill="none" stroke="#57606a" stroke-width="1.8" marker-end="url(#a)" stroke-dasharray="6 5"/>
 <text x="40" y="522" font-size="13" fill="#424a53" style="text-anchor:start">Without RNA-seq, the</text>
 <text x="40" y="540" font-size="13" fill="#424a53" style="text-anchor:start">Tiberius prediction is</text>
 <text x="40" y="558" font-size="13" fill="#424a53" style="text-anchor:start">the final annotation</text>

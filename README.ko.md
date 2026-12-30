@@ -34,11 +34,21 @@ macOS에 설치해서 쓸 수 있는 도구를 만드는 것입니다. RNA-seq�
 
 ## 워크플로
 
-![eukgene 워크플로: 게놈, RNA-seq, 단백질 입력을 받아 학습된 선택기로 증거를 결합하고 최종 유전자 주석을 만드는 과정](docs/images/workflow.svg)
+![eukgene 워크플로: Tiberius, Vipsania, 선택 사항인 AUGUSTUS로 유전자를 예측하고 RNA-seq과 단백질 증거를 결합해 최종 유전자 주석을 만드는 과정](docs/images/workflow.svg)
 
-첫 릴리스에 넣을 워크플로입니다. RNA-seq이 있으면 두 번째 예측기인
-[Vipsania](docs/predictors.md)도 후보 유전자를 제공하는데, 도표에는 아직 없습니다. 단백질 증거는
-RNA-seq과 함께 넣을 때만 사용합니다. RNA-seq이 없으면 Tiberius의 예측이 최종 결과입니다.
+첫 릴리스에 넣을 워크플로입니다.
+
+* **예측기.** Tiberius와 [Vipsania](docs/predictors.md)는 각자의 분류군(clade) 모델을 씁니다.
+  Vipsania는 RNA-seq이 있을 때만 실행됩니다. 맞는 Tiberius 모델이 없는 생물이면 Tiberius를 끌 수
+  있고, 이때 앱에는 RNA-seq을 꼭 넣어야 합니다.
+* **[AUGUSTUS](docs/augustus.md)는 선택 사항이고 기본으로 꺼져 있습니다.** 그 실행에서 가장 확실한
+  유전자로 학습하므로 RNA-seq이 필요합니다. 다른 예측기가 놓친 유전자를 일부 찾지만, 지금까지 측정한
+  모든 게놈에서 정밀도(precision)가 떨어졌습니다.
+* **증거를 우선합니다.** 자리마다 리드나 단백질이 확인한 인트론이 가장 많은 구조를 고릅니다. 동점이거나
+  확인된 인트론이 없는 자리는 [학습된 선택기](docs/combine.md)가 정합니다.
+* **단백질**은 RNA-seq과 함께 넣을 때만 사용합니다. 단백질을 넣으면, 정렬된 단백질이 모두 프레임시프트나
+  종결 코돈으로 끊긴 유전자에 위유전자(pseudogene) 가능성을 표시합니다. 그 유전자도 결과에는 남습니다.
+* **RNA-seq이 없으면** Tiberius의 예측이 최종 결과입니다.
 
 ## 폴더 구성
 
@@ -73,8 +83,8 @@ snakemake baseline --profile config/profiles/laptop --use-conda
 
 * **진핵생물만 다룹니다.** 원핵생물에는 스플라이싱 모델이 필요한 인트론이 거의 없고,
   Prodigal이 이미 충분히 잘합니다.
-* **앱은 모든 플랫폼에서 추론만 합니다.** 학습은 별도 배포본으로 나누어, 사용자가 CUDA를
-  설치할 일이 없게 합니다.
+* **앱은 신경망을 학습하지 않습니다.** 신경망 학습은 별도 배포본으로 나누어, 사용자가 CUDA를
+  설치할 일이 없게 합니다. 선택 사항인 AUGUSTUS만 실행 중에 CPU로 학습합니다.
 * **고성능 노트북부터 게이밍 데스크톱까지 지원합니다.** 클러스터는 대상이 아닙니다. CPU만으로도
   반드시 동작해야 하고, NVIDIA GPU는 있으면 사용합니다. AMD와 Intel GPU는 가속하지 않으며,
   이유는 [docs/hardware.md](docs/hardware.md)에 있습니다.
@@ -90,6 +100,6 @@ snakemake baseline --profile config/profiles/laptop --use-conda
 ## 라이선스
 
 코드는 Tiberius와 같은 MIT입니다. 함께 배포하는 도구는 각자의 라이선스를 따르며, 그중 DIAMOND는
-GPL-3.0입니다. 자세한 내용은 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)에 있습니다.
+GPL-3.0, AUGUSTUS는 Artistic-1.0입니다. 자세한 내용은 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)에 있습니다.
 모든 것을 공개하고 후원으로 운영합니다. 학술 도구에는 후원보다 인용이 더 도움이 되므로 Zenodo DOI도
 발급할 계획입니다.
