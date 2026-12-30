@@ -6,7 +6,7 @@ Finds genes in the genome of a eukaryote, in a window, without a terminal. For 6
 
 **Limits.** An NVIDIA graphics card is not used. Tiberius, the first of the two predictors, has no model for many groups, such as nematodes, crustaceans, molluscs and red algae. For these the app uses Vipsania alone, and RNA-seq reads are needed. Proteins without RNA-seq do not change the result.
 
-**Licences.** The app is under the MIT licence. It contains DIAMOND, which is under GPL-3; its source is in `diamond-source-*.tar.xz`. The other licences are in the app.
+**Licences.** The app is under the MIT licence. It contains DIAMOND (GPL-3) and AUGUSTUS (Artistic-1.0); their source, with our changes, is in `tool-source-*.tar.xz`. The other licences are in the app.
 
 ---
 
@@ -18,4 +18,4 @@ Finds genes in the genome of a eukaryote, in a window, without a terminal. For 6
 
 **한계.** NVIDIA 그래픽 카드는 쓰지 않습니다. 두 예측 도구 가운데 Tiberius에는 선충, 갑각류, 연체동물, 홍조류 등 많은 분류의 모델이 없습니다. 이런 생물은 Vipsania만으로 예측하며, RNA-seq 리드가 꼭 필요합니다. RNA-seq 없이 단백질만 넣으면 결과가 바뀌지 않습니다.
 
-**라이선스.** 앱은 MIT 라이선스입니다. GPL-3인 DIAMOND가 들어 있고, 소스는 `diamond-source-*.tar.xz`에 있습니다. 다른 라이선스는 앱에서 볼 수 있습니다.
+**라이선스.** 앱은 MIT 라이선스입니다. DIAMOND(GPL-3)와 AUGUSTUS(Artistic-1.0)가 들어 있고, 고친 내용을 포함한 소스는 `tool-source-*.tar.xz`에 있습니다. 다른 라이선스는 앱에서 볼 수 있습니다.

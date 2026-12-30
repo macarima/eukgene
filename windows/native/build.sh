@@ -236,12 +236,15 @@ build_augustus() {
   make -s $J -C src CXX=$CXX $AUG_OPTIONS OPT="-O3 -w $DEF -include $H/shim/glibc_rand.h" \
     LDLIBS="$SHIM $LD" augustus etraining
   cp src/augustus.exe src/etraining.exe "$B/"
+  # What training a new species starts from. -L: one of the files is a symlink.
+  mkdir -p "$B/config/species"
+  cp -rL config/{extrinsic,model,parameters,profile} "$B/config/"
+  cp -r config/species/generic "$B/config/species/"
 }
 
 # Red is built only when it is named. Its repository states no licence, and what
-# this builds is uploaded, which would be distributing it. AUGUSTUS is built only
-# when it is named because the pipeline does not use it yet.
-for t in ${*:-minimap2 miniprot samtools stringtie gffcompare gffread fastp diamond}; do
+# this builds is uploaded, which would be distributing it.
+for t in ${*:-minimap2 miniprot samtools stringtie gffcompare gffread fastp diamond augustus}; do
   echo "== $t"; (build_"$t")
 done
 # Without the manifest a tool cannot open a path with Korean letters.

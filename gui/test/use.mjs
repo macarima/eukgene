@@ -167,6 +167,7 @@ try {
   await page.fill("#name", "yeast_alone");
   await page.evaluate((reads) => window.eukgene.addReads(reads), [path.join(work, "rna_1.fq.gz"), path.join(work, "rna_2.fq.gz")]);
   if (await page.isVisible("#needs-reads")) throw new Error("still asks for reads");
+  await page.check("#augustus");
   await page.selectOption("#threads", "");
   await page.click("#start");
   await page.waitForSelector("#progress:not([hidden])", minutes(1));
@@ -176,7 +177,10 @@ try {
   await picture("7-without-tiberius");
   await checkResult("yeast_alone");
   if (fs.existsSync(path.join(work, "yeast_alone", "work", "yeast_alone", "predict", "tiberius"))) throw new Error("Tiberius ran");
-  console.log(fs.readFileSync(path.join(work, "yeast_alone", "work", "yeast_alone", "combine_summary.json"), "utf8"));
+  // One small chromosome may have too few genes to train on; the app has to say so then.
+  const { augustus } = JSON.parse(fs.readFileSync(path.join(work, "yeast_alone", "work", "yeast_alone", "combine_summary.json"), "utf8"));
+  console.log("AUGUSTUS:", JSON.stringify(augustus), await page.textContent("#untrained"));
+  if (!augustus || await page.isVisible("#untrained") === augustus.used) throw new Error("the result does not say what AUGUSTUS did");
 } catch (e) {
   await picture("failed").catch(() => {});
   console.log(await page.evaluate(() => document.querySelector("#setup-log").textContent.slice(-3000) + "\n----\n" + document.querySelector("#log").textContent.slice(-6000)));

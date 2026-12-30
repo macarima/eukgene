@@ -45,9 +45,20 @@ test("with RNA-seq the prediction ends after both predictors", () => {
 });
 
 test("without Tiberius the prediction ends after Vipsania", () => {
-  const p = new Progress(true, false, false, false);
+  const p = new Progress(true, false, false, 1);
   p.line("Finished jobid: 6 (Rule: predict_gather)");
   assert.equal(p.state.predict, "ok");
+});
+
+test("AUGUSTUS is a third predictor", () => {
+  const p = new Progress(true, false, false, 3);
+  p.line("rule augustus_chunk:");
+  assert.equal(p.partsDone([5, 5]), 4);
+  p.line("Finished jobid: 9 (Rule: augustus_chunk)");
+  for (const expected of ["run", "run", "ok"]) {
+    p.line("Finished jobid: 6 (Rule: predict_gather)");
+    assert.equal(p.state.predict, expected);
+  }
 });
 
 test("the first error message is the cause", () => {
