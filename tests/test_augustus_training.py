@@ -351,3 +351,19 @@ def test_augustus_chunks_are_small_enough_to_run_in_parallel():
     assert scope["chunk_bases_for"]("augustus") == 2_000_000
     scope["config"]["predictors"]["augustus"]["chunk_bases"] = 500_000
     assert scope["chunk_bases_for"]("augustus") == 500_000
+
+def test_a_predictor_without_genes_has_no_protein_hits(tmp_path, monkeypatch):
+    """An untrained AUGUSTUS proposes nothing, and DIAMOND exits 1 on nothing."""
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    import diamond_search
+
+    called = []
+    monkeypatch.setattr(diamond_search, "run", lambda *a, **k: called.append(a))
+    (tmp_path / "candidates.faa").write_text("", encoding="utf-8")
+    hits = tmp_path / "dmd.tsv"
+    diamond_search.main(SimpleNamespace(
+        input=SimpleNamespace(proteins=str(tmp_path / "candidates.faa"), db="db.dmnd"),
+        output=SimpleNamespace(hits=str(hits)), config={}, log=["log"], threads=1))
+    assert called == [] and hits.read_text() == ""
+    import _combine_core
+    assert _combine_core.read_diamond(hits) == {}, "the combiner takes the empty table"

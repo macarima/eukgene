@@ -4,6 +4,7 @@ A fabricated or mis-transcribed citation ends up in somebody's paper, so the
 registry is tested rather than trusted.
 """
 import importlib.util
+import json
 import re
 from pathlib import Path
 
@@ -237,3 +238,21 @@ def test_version_probing_looks_inside_the_realised_environments(tmp_path):
     sp.mkdir(parents=True)
     (sp / "tiberius-2.1.0.dist-info").mkdir()
     assert rv.probe_package_in_envs("tiberius", root=tmp_path) == "2.1.0"
+
+
+def test_augustus_is_cited_only_when_it_was_trained(tmp_path):
+    """With too few genes its rules run but predict nothing."""
+    from types import SimpleNamespace
+    ec = _load("emit_citations")
+    state = tmp_path / "trained.json"
+    for used in (True, False):
+        state.write_text(json.dumps({"training_genes": 60, "used": used}))
+        out = SimpleNamespace(bib=tmp_path / "c.bib", txt=tmp_path / "c.txt")
+        ec.main(SimpleNamespace(
+            input=SimpleNamespace(registry=REGISTRY_PATH, augustus=[str(state)]),
+            output=out,
+            params=SimpleNamespace(predictors=["vipsania", "augustus"], rules_run=[
+                "augustus_training_self_hits", "augustus_train", "augustus_chunk"])))
+        text = out.bib.read_text()
+        assert ("stanke2008augustus" in text) == used
+        assert "DIAMOND" in text, "it searched the training genes either way"

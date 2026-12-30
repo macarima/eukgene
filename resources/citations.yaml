@@ -154,7 +154,7 @@ miniprot:
     }
 
 diamond:
-  rules: [diamond_db, diamond_search]
+  rules: [diamond_db, diamond_search, augustus_training_self_hits]
   plain: >-
     Buchfink BJ, Reuter K, Drost HG. Sensitive protein alignments at
     tree-of-life scale using DIAMOND. Nature Methods. 2021;18:366-368.

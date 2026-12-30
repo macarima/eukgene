@@ -1097,6 +1097,9 @@ def active_rules():
         rules.append("prot_align")
     if any(protein_evidence_on(s) for s in SAMPLES):
         rules += ["diamond_db", "diamond_search", "candidate_proteins"]
+    if any("augustus" in sample_predictors(s) for s in SAMPLES):
+        # DIAMOND too: it finds the near-identical training genes.
+        rules += ["augustus_training_self_hits", "augustus_train", "augustus_chunk"]
     if config["mask"]["enabled"] and config["mask"]["engine"] == "red":
         rules.append("mask_red")
     rules.append("extract_proteins")   # gffread, also on the annotation-only path

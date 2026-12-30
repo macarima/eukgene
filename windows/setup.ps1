@@ -39,7 +39,10 @@ New-Item -ItemType Directory -Force "$Dir\bin" | Out-Null
 $Dir = (Resolve-Path -LiteralPath $Dir).ProviderPath
 
 Write-Host '1/5 Tools'
-foreach ($t in $needed + 'diamond', 'Red' | Where-Object { Test-Path -LiteralPath (Join-Path $Tools "$_.exe") }) { Copy-Item -LiteralPath (Join-Path $Tools "$t.exe") "$Dir\bin\" -Force }
+foreach ($t in $needed + 'diamond', 'augustus', 'etraining', 'Red' | Where-Object { Test-Path -LiteralPath (Join-Path $Tools "$_.exe") }) { Copy-Item -LiteralPath (Join-Path $Tools "$t.exe") "$Dir\bin\" -Force }
+
+# Beside bin, where train_augustus.py looks for it.
+if (Test-Path -LiteralPath (Join-Path $Tools 'config')) { Copy-Item -LiteralPath (Join-Path $Tools 'config') $Dir -Recurse -Force }
 
 Write-Host '2/5 Python'
 # uv brings its own Python, so an installed one is neither needed nor changed.

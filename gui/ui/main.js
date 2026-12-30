@@ -123,6 +123,7 @@ $("model").onchange = checkModel;
 function checkModel() {
   const missing = !$("models").hidden && !$("model").value && !reads.length;
   $("needs-reads").hidden = !missing;
+  $("augustus").disabled = !reads.length;
   $("model").setCustomValidity(missing ? t("needs_reads") : "");
 }
 $("name").oninput = () => { named = $("name").value !== ""; };
@@ -208,7 +209,7 @@ $("new").onsubmit = (event) => {
   localStorage.output = output;
   start({
     name: $("name").value.trim(), output, genome: $("genome").value.trim(), model: $("model").value,
-    vipsania: reads.length ? $("vipsania").value : "",
+    vipsania: reads.length ? $("vipsania").value : "", augustus: reads.length > 0 && $("augustus").checked,
     reads, long_reads: kind() === "long", paired: reads.length > 0 && kind() === "paired", proteins,
   });
 };
@@ -230,6 +231,8 @@ function clearForm() {
 
 // ---- running
 
+const progressOf = (s) => new Progress(s.reads.length > 0, s.long_reads, s.proteins.length > 0, [s.model, s.reads.length, s.augustus].filter(Boolean).length);
+
 async function start(settings) {
   if (busy) return;
   const from = $("new").hidden ? "progress" : "new";
@@ -238,7 +241,7 @@ async function start(settings) {
   $("start").disabled = true;
   $("start").textContent = t("preparing");
   // Before the call: its first lines can arrive before it returns.
-  progress = new Progress(settings.reads.length > 0, settings.long_reads, settings.proteins.length > 0, settings.model !== "");
+  progress = progressOf(settings);
   shown = { settings };
   parts = null;
   began = Date.now();
@@ -295,7 +298,7 @@ async function openAnalysis(dir) {
     drawResult();
     drawBrowser();
   } else {
-    progress = new Progress(found.settings.reads.length > 0, found.settings.long_reads, found.settings.proteins.length > 0, found.settings.model !== "");
+    progress = progressOf(found.settings);
     parts = await invoke("chunks");
     $("log").textContent = $("elapsed").textContent = "";
     show("progress");
@@ -307,6 +310,10 @@ function drawResult() {
   $("result-title").textContent = t("finished", shown.settings.name);
   const rows = [["genes", r.genes], ["transcripts", r.transcripts], ["single_exon", r.single_exon], ["mean_cds", r.mean_cds]];
   if (rna) rows.push(["rna_full", rna.support?.full], ["rna_replaced", rna.genes_replaced], ["rna_added", rna.genes_added]);
+  const trained = rna?.augustus;
+  if (trained?.used) rows.push(["trained", trained.training_genes]);
+  $("untrained").hidden = !trained || trained.used;
+  if (trained) $("untrained").textContent = t("untrained", number(trained.training_genes));
   $("numbers").replaceChildren(...rows.filter(([, v]) => v != null).map(([key, value]) => {
     const div = document.createElement("div");
     const [dt, dd] = [document.createElement("dt"), document.createElement("dd")];

@@ -37,6 +37,7 @@ import re
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from itertools import zip_longest
+from pathlib import Path
 
 NAN = float("nan")
 TOOLS = ("tiberius", "vipsania", "drusilla", "td2")
@@ -803,6 +804,8 @@ def read_diamond(path, fmt=None):
     `<taxon>_<protein>`. A database whose ids carry no taxon leaves every hit
     in one taxon, which is recorded in the run's log rather than guessed at.
     """
+    if not Path(path).stat().st_size:
+        return {}  # no hits, or no proteins to search: there is no layout to detect
     columns = (DMD_FORMATS.get(fmt, fmt) or detect_diamond_format(path)).split()
     out = {}
     current, top, n_hits, taxa = None, [], 0, set()

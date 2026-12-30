@@ -50,7 +50,7 @@ is GPLv3; its author allowed their use here under MIT. Nothing else is copied.
 ## AUGUSTUS
 
 `build.sh augustus` builds `augustus` and `etraining` 3.6.0 from the upstream
-release. The pipeline does not use them yet, so they are not built by default.
+release, and puts the settings that training starts from in `config`.
 `run_augustus.sh` trains two new species and predicts genes, and
 `.github/workflows/windows-augustus.yml` compares the result with Linux on real
 Windows, byte for byte and including the trained parameters. What training needs

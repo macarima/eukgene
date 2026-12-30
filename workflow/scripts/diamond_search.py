@@ -28,6 +28,14 @@ def main(snakemake):
         print(f"diamond_search: replaced {changed} residue(s) DIAMOND does not "
               f"accept in {Path(snakemake.input.proteins).name}", file=sys.stderr)
 
+    if not query.stat().st_size:
+        # DIAMOND exits 1 on an empty query. A predictor that found nothing, such
+        # as AUGUSTUS with too few genes to train on, has no hits; that is no error.
+        Path(snakemake.output.hits).write_text("", encoding="utf-8")
+        query.unlink()
+        print("diamond_search: no proteins to search.", file=sys.stderr)
+        return
+
     options = snakemake.config.get("combine", {})
     database = Path(snakemake.input.db)
     run(["diamond", "blastp",
