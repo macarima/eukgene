@@ -566,3 +566,18 @@ anyway, so a better AUGUSTUS is not a better annotation here.
 
 `rounds: 0` therefore stays the default. One genome, and one where AUGUSTUS adds
 little either way; an organism whose clade has no model may answer differently.
+
+### AUGUSTUS is chunked for cores, not for memory
+
+Tiberius's chunks are large and few because its memory grows with the chunk and
+it reloads its weights on every call. AUGUSTUS has neither property, and one
+process uses exactly one core — `--cpus` does nothing on native Windows. Giving
+it Tiberius's 20 Mb chunks therefore left a 191 Mb genome as a handful of
+single-core jobs running for about a day while the other cores sat idle.
+
+`predictors.augustus.chunk_bases` is its own, 2 Mb by default. On the fungus
+that turned one chunk into twelve: prediction went from 18 minutes to 5 minutes
+on four cores, and the result did not move at all — 6,262 genes either way, and
+after combination the same exon F1 86.5, transcript F1 68.8 and 4,644 exact
+matches. Smaller chunks mean more sequence boundaries, so this was checked
+rather than assumed.

@@ -141,6 +141,13 @@ predictors:
     # training script find it from the installed augustus.
     config_path: null
 
+    # Bases per prediction chunk, which for AUGUSTUS is a parallelism lever and
+    # not a memory one: one process uses one core (--cpus does nothing on
+    # native Windows) and its memory does not grow with the chunk. Tiberius's
+    # 20 Mb chunks would leave a 191 Mb genome as a few single-core jobs
+    # running for about a day. `auto` is 2 Mb.
+    chunk_bases: auto
+
 # ---------------------------------------------------------------- hardware
 #
 # Supported range: high-end laptop (the floor) up to a gaming desktop (the top).
