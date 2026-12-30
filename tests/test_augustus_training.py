@@ -296,3 +296,34 @@ def test_no_training_candidates_does_not_fail_diamond(tmp_path):
 
     assert called == [], "DIAMOND must not be called with no proteins"
     assert hits.read_text() == ""
+
+
+def test_cds_segments_may_share_an_id(tmp_path):
+    """A CDS of several segments is one feature on several lines.
+
+    GFF3 says those lines share an ID, and AUGUSTUS writes them that way.
+    Counting them as collisions refused a correct annotation; a real
+    cross-chunk collision still shows, because gene and mRNA ids collide too.
+    """
+    sys.path.insert(0, str(SCRIPTS))
+    import predict_gather
+
+    part = tmp_path / "0000.gff3"
+    part.write_text(
+        "##gff-version 3\n"
+        "c1\ta\tgene\t1\t900\t.\t+\t.\tID=g1\n"
+        "c1\ta\tmRNA\t1\t900\t.\t+\t.\tID=g1.t1;Parent=g1\n"
+        "c1\ta\tCDS\t1\t300\t.\t+\t0\tID=g1.t1.cds;Parent=g1.t1\n"
+        "c1\ta\tCDS\t601\t900\t.\t+\t0\tID=g1.t1.cds;Parent=g1.t1\n",
+        encoding="utf-8")
+    features, duplicates = predict_gather.merge(
+        [str(part)], tmp_path / "out.gff3", ["0000"])
+    assert duplicates == {}
+    assert features == 4
+
+    clash = tmp_path / "0001.gff3"
+    clash.write_text("##gff-version 3\n"
+                     "c1\ta\tgene\t1\t900\t.\t+\t.\tID=g1\n", encoding="utf-8")
+    _, duplicates = predict_gather.merge(
+        [str(part), str(clash)], tmp_path / "out2.gff3", ["0000", "0001"])
+    assert set(duplicates) == {"g1"}, "a real collision must still be caught"
