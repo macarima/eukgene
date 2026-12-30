@@ -329,6 +329,29 @@ def test_cds_segments_may_share_an_id(tmp_path):
     assert set(duplicates) == {"g1"}, "a real collision must still be caught"
 
 
+def test_augustus_chunks_are_small_enough_to_run_in_parallel():
+    """One AUGUSTUS process uses one core, so chunk size is parallelism.
+
+    Tiberius's chunks are large because its memory grows with them and it
+    reloads weights every call. AUGUSTUS has neither property: with 20 Mb
+    chunks a 191 Mb genome is a few single-core jobs running for about a day.
+    """
+    common = SCRIPTS.parent / "rules" / "common.smk"
+    text = common.read_text(encoding="utf-8")
+    assert "def chunk_bases_for(predictor):" in text
+    predict = (SCRIPTS.parent / "rules" / "predict.smk").read_text(encoding="utf-8")
+    assert "chunk_bases_for(w.predictor)" in predict, (
+        "split_genome must size chunks per predictor, or AUGUSTUS inherits "
+        "Tiberius's")
+
+    scope = {"config": {"predictors": {"augustus": {"chunk_bases": "auto"}}}}
+    body = text[text.index("def chunk_bases_for"):]
+    body = body[:body.index("\ndef ", 1)]
+    exec(compile(body, "common.smk", "exec"), scope)
+    assert scope["chunk_bases_for"]("augustus") == 2_000_000
+    scope["config"]["predictors"]["augustus"]["chunk_bases"] = 500_000
+    assert scope["chunk_bases_for"]("augustus") == 500_000
+
 def test_a_predictor_without_genes_has_no_protein_hits(tmp_path, monkeypatch):
     """An untrained AUGUSTUS proposes nothing, and DIAMOND exits 1 on nothing."""
     monkeypatch.syspath_prepend(str(SCRIPTS))

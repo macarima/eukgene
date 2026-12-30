@@ -550,3 +550,43 @@ So AUGUSTUS stays out of `predictors.active` by default. It is a configuration
 away for anyone who wants the extra structures, and the case it was added for —
 an organism with no clade model at all — is not among these three, so the
 default is open to being revisited on that measurement rather than on these.
+
+### Tuning AUGUSTUS's meta-parameters buys nothing here
+
+`predictors.augustus.rounds: 1` optimises AUGUSTUS's own meta-parameters before
+predicting. On the fungus it did what upstream's own example shows: AUGUSTUS's
+accuracy on the genes held out of its training rose from 81.0/80.2 gene
+sensitivity/specificity to 84.0/83.2, for ten minutes on four cores.
+
+After combination, nothing moved. Exon F1 86.4 against 86.5, transcript F1 68.8
+against 68.7, exact matches 4,644 against 4,649 — and 4,644 is what the run
+without AUGUSTUS gets. The reads already pin the introns the tuning learns to
+place better, and the selector was choosing other candidates at those loci
+anyway, so a better AUGUSTUS is not a better annotation here.
+
+`rounds: 0` therefore stays the default. One genome, and one where AUGUSTUS adds
+little either way; an organism whose clade has no model may answer differently.
+
+### AUGUSTUS is chunked for cores, not for memory
+
+Tiberius's chunks are large and few because its memory grows with the chunk and
+it reloads its weights on every call. AUGUSTUS has neither property, and one
+process uses exactly one core — `--cpus` does nothing on native Windows. Giving
+it Tiberius's 20 Mb chunks therefore left a 191 Mb genome as a handful of
+single-core jobs running for about a day while the other cores sat idle.
+
+`predictors.augustus.chunk_bases` is its own, 2 Mb by default. On the fungus
+that turned one chunk into twelve: prediction went from 18 minutes to 5 minutes
+on four cores, and the result did not move at all — 6,262 genes either way, and
+after combination the same exon F1 86.5, transcript F1 68.8 and 4,644 exact
+matches. Smaller chunks mean more sequence boundaries, so this was checked
+rather than assumed.
+
+**It only goes as far as the sequences allow.** `plan_chunks` never cuts inside
+a sequence, so a chromosome longer than the target is one chunk whatever this
+is set to. A chromosome-level assembly of twelve 13-18 Mb chromosomes gives
+thirteen chunks, not ninety-five, and the wall time is then bounded by the
+longest chromosome on its own core. Beating that needs overlapping windows
+within a sequence and a merge of the genes that fall on the seams; that is not
+implemented, and it is the next thing to do if chromosome-level genomes turn
+out to be the common case.

@@ -621,6 +621,33 @@ def resolve_chunk_bases():
     return max(int(MIN_GROUP_MB * 1_000_000), int(affordable * 1_000_000))
 
 
+def chunk_bases_for(predictor):
+    """Bases per chunk for one predictor. Neural chunking is not every chunking.
+
+    Tiberius reloads its weights on every call and its memory grows with the
+    chunk, so its chunks are large and few, and the size is a memory lever.
+    AUGUSTUS is the opposite: it starts in no time, its memory does not depend
+    on how much sequence it is handed, and it uses ONE core per process --
+    `--cpus` does nothing on native Windows. With Tiberius's 20 Mb chunks a
+    191 Mb genome is a handful of single-core jobs running for about a day,
+    while the other cores sit idle.
+
+    Smaller chunks only go as far as the sequences allow: plan_chunks never
+    cuts inside a sequence, so a chromosome longer than the target is one chunk
+    whatever this says. On a chromosome-level assembly of twelve 13-18 Mb
+    chromosomes this yields thirteen chunks, not ninety-five, and the run is
+    bounded by the longest chromosome alone. Going below that needs overlapping
+    windows inside a sequence and a merge of the genes on the seams, which is
+    not implemented.
+    """
+    if predictor == "augustus":
+        configured = config["predictors"].get("augustus", {}).get("chunk_bases")
+        if configured and configured != "auto":
+            return int(configured)
+        return 2_000_000
+    return resolve_chunk_bases()
+
+
 def effective_group_mb(batch_size, budget):
     """Mb of padded sequence one group actually holds.
 
