@@ -520,3 +520,33 @@ and reports with the count that was actually left. And with no training
 candidates at all, `diamond makedb` exits 1 on an empty input, so DIAMOND is
 not called and the self-hit table is written empty: no proteins means no self
 hits, which is a result rather than an error.
+
+## What AUGUSTUS adds, measured
+
+AUGUSTUS is trained on this run's own genes and joins as another candidate, so
+the question is only what it changes. Same candidate pool otherwise, combine
+step alone, gffcompare v0.12.10 against each genome's reference CDS:
+
+| | exon Sn / Pr / F1 | tx F1 | exact |
+|---|---|---|---|
+| Fungus, Tiberius+Vipsania | 87.7 / 85.3 / **86.5** | 68.9 | 4,644 |
+| &nbsp;&nbsp;+ AUGUSTUS | 87.8 / 85.1 / **86.4** | 68.7 | 4,649 |
+| Fungus, Vipsania only (no Tiberius) | 87.4 / 84.8 / **86.1** | 66.9 | 4,508 |
+| &nbsp;&nbsp;+ AUGUSTUS | 87.7 / 83.1 / **85.3** | 67.0 | 4,549 |
+| *Arabidopsis* chr1+2 | 83.2 / 97.1 / **89.6** | 70.8 | 9,711 |
+| &nbsp;&nbsp;+ AUGUSTUS | 83.4 / 93.6 / **88.2** | 69.2 | 9,769 |
+
+It trained on 4,961 genes in the three-slot fungus run, 2,293 with Tiberius off,
+and 6,923 on *Arabidopsis*; it proposed 6,286, and 12,882 on *Arabidopsis*.
+
+**What it buys is exact structures, and it pays in precision.** Exact matches go
+up in all three (+5, +41, +58) and exon sensitivity never falls, but exon
+precision drops — 1.7 points with Tiberius off, 3.5 on *Arabidopsis*, where
+AUGUSTUS opens 1,076 loci the other candidates did not propose against 96
+without it. Exon F1 falls in two of the three, which the project's own criterion
+("exon F1 must not fall") does not allow.
+
+So AUGUSTUS stays out of `predictors.active` by default. It is a configuration
+away for anyone who wants the extra structures, and the case it was added for —
+an organism with no clade model at all — is not among these three, so the
+default is open to being revisited on that measurement rather than on these.
