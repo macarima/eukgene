@@ -212,11 +212,17 @@ def test_the_report_is_counted_against_the_first_active_predictor():
     assert report["base"] == "vipsania" and report["genes_kept"] == 10
 
 
-def test_auto_picks_the_rule_from_the_base_predictor():
-    """Tiberius brings a clade model; a run without it has none that fits."""
+def test_auto_picks_the_rule_from_whether_there_is_evidence():
+    """A new organism has no reference, so the evidence is what can judge.
+
+    The base predictor used to decide this. It no longer does: with Tiberius on
+    as well, the copepod still gained 3.3 points of exon F1 from the evidence
+    rule, and a run with reads always has something to agree with.
+    """
     combine = load("combine")
-    assert combine.resolve_selector("auto", "tiberius") == "classifier"
+    assert combine.resolve_selector("auto", "tiberius") == "evidence"
     assert combine.resolve_selector("auto", "vipsania") == "evidence"
+    assert combine.resolve_selector("auto", "tiberius", rnaseq=False) == "classifier"
     assert combine.resolve_selector("classifier", "vipsania") == "classifier"
     assert combine.resolve_selector("evidence", "tiberius") == "evidence"
     with pytest.raises(ValueError):

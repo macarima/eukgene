@@ -431,6 +431,48 @@ candidates the evidence backs as well as the winner was tried and dropped: on
 matches go with them, while on *Drosophila* they cost precision. Two genomes
 disagree, so the rule was left as it is rather than fitted to either.
 
+## The evidence decides by default
+
+`combine.selector: auto` is the evidence rule wherever there are reads, whatever
+predictors ran. The argument is not a score: a genome nobody has annotated has no
+answer key, so the only thing that can say a structure is right is whether the
+evidence agrees with it. The classifier's probability was fitted on other
+species' candidate pools and knows nothing about this genome's introns.
+
+`auto` was once the classifier whenever Tiberius ran, because the measured gain
+was largest with Tiberius off. Largest was not only. On the copepod
+(*Tigriopus californicus*, 191 Mb, no Tiberius clade model for it) with Tiberius,
+Vipsania and reads all present:
+
+| | exon F1 | tx F1 |
+|---|---|---|
+| classifier | 80.6 | 56.1 |
+| evidence | **83.9** | **60.3** |
+
+**What it costs, stated plainly.** On *Drosophila* transcript precision falls
+86.6 → 82.2 and isoforms go 217 → 579; on the diatom exon F1 drops half a point
+(56.2 → 55.7). Those are real and they are not hidden by the gains elsewhere. The
+trade was taken because precision against a reference is not what a researcher
+annotating a new organism can check, and agreement with that organism's own reads
+is.
+
+Without reads `auto` stays on the classifier. The evidence rule would fall
+through to it at every locus anyway, and saying so is clearer than pretending.
+
+### It does not discard genes the reads missed
+
+The worry that this rule throws away correct predictions wherever expression is
+low is answerable from the rule itself and was then measured. A locus where
+nothing is confirmed is left to the classifier untouched — that is every
+intronless gene and every gene this library does not cover.
+
+On the fungus, classifier against evidence: 6,436 genes become 6,448, and **no
+gene is deleted**. Fifty spans change. Of the 703 genes the classifier chose at
+loci with nothing confirmed, 696 are returned identically; the seven that move
+were all replaced by a *longer* structure at the same locus that the evidence
+confirms, not dropped. Exon sensitivity rises 87.7 → 88.2 and exact matches
+4,644 → 4,651.
+
 ## Running without Tiberius
 
 Tiberius has no model for many clades, and in those organisms its accuracy is
