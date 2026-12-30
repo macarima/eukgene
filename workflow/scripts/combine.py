@@ -86,24 +86,35 @@ def evidence_of(structure):
     return ("full" if confirmed >= structure["n_introns"] else "partial"), sources
 
 
-def resolve_selector(setting, base):
+def resolve_selector(setting, base, rnaseq=True):
     """Which rule chooses the gene at a locus: "classifier" or "evidence".
 
-    `auto` reads the base predictor. The classifier's probability is only as
-    good as the clade model behind the candidates: where Tiberius runs, that
-    model is the reason it was chosen and the classifier was measured on
-    genomes like this one. Where Tiberius is switched off, the organism is one
-    no clade model fits -- which is where agreement with the evidence was
-    measured to help most, and where the probability is least informative.
+    `auto` is evidence wherever there are reads, whatever predictors ran. The
+    argument that settled it is not a score: a new organism has no reference
+    annotation, so the only thing that can say a structure is right is whether
+    the evidence agrees with it. The classifier's probability was fitted on
+    other species' candidate pools and knows nothing about this genome's
+    introns. Where the two disagree, the reads were measured here and the
+    probability was not.
+
+    It was once classifier whenever Tiberius ran, because the gain was largest
+    with Tiberius off. "Largest" was never "only": with Tiberius on, the
+    copepod went 80.6 to 83.9 exon F1 and 56.1 to 60.3 transcript F1.
+
+    Without reads there is nothing to agree with, so `auto` stays on the
+    classifier -- the evidence rule would fall through to it at every locus
+    anyway, and saying so is clearer than pretending to use it.
     """
     chooser = str(setting).strip().lower()
     if chooser not in {"auto", "classifier", "evidence"}:
         raise ValueError(f"combine.selector is {setting!r}; expected auto, "
                          f"classifier or evidence.")
     if chooser == "auto":
-        chooser = "classifier" if base == "tiberius" else "evidence"
-        print(f"selector: auto resolved to {chooser} because the base "
-              f"predictor is {base}", file=sys.stderr)
+        chooser = "evidence" if rnaseq else "classifier"
+        why = ("there is RNA-seq to agree with" if rnaseq
+               else "there is no RNA-seq, so there is nothing to agree with")
+        print(f"selector: auto resolved to {chooser} because {why}",
+              file=sys.stderr)
     return chooser
 
 
@@ -442,7 +453,8 @@ def main(snakemake):
         introns = rescue.get("introns")
         prot = options.get("rescue_protein") or {}
         dmd = options.get("rescue_diamond") or {}
-        chooser = resolve_selector(options.get("selector", "auto"), base)
+        chooser = resolve_selector(options.get("selector", "auto"), base,
+                                   rnaseq=True)
         choose = core.select if chooser == "classifier" else core.select_by_evidence
         if chooser == "evidence":
             print("selector: evidence agreement decides loci with a confirmed "

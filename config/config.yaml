@@ -289,13 +289,16 @@ combine:
   #                 model does not fit, where the probability is least
   #                 informative. Not the default: unmeasured on the genomes
   #                 the default was measured on.
-  #   auto       -- evidence where the first active predictor is not Tiberius,
-  #                 classifier where it is. Tiberius runs with a clade model
-  #                 the classifier was measured alongside; a run with Tiberius
-  #                 switched off is one no clade model fits, which is where
-  #                 agreement with the reads was measured to help most
-  #                 (exon F1 63.8 -> 72.4 on the regression genome with
-  #                 Vipsania's general model).
+  #   auto       -- evidence wherever there are reads, classifier without them.
+  #                 A genome nobody has annotated has no answer key, so what
+  #                 can say a structure is right is whether this organism's own
+  #                 evidence agrees with it; the probability was fitted on
+  #                 other species' pools. Measured with every predictor on:
+  #                 copepod exon F1 80.6 -> 83.9, transcript F1 56.1 -> 60.3.
+  #                 It costs transcript precision (Drosophila 86.6 -> 82.2) and
+  #                 half a point of exon F1 on the diatom; see docs/combine.md.
+  #                 Without reads there is nothing to agree with, and the rule
+  #                 would fall through to the classifier at every locus.
   selector: auto
   t_iso: null
   # Spliced reads needed before a junction counts as supported, and read depth
